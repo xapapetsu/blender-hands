@@ -30,8 +30,17 @@ Rule: the product is the *skill*; a one-off render is not evidence. Every fix mu
   defaults across tee/longsleeve/sweatshirt/oversized/hoodie), sweep4 (front scoop, running).
 - Dependency: `pip install triangle` (constrained Delaunay) — falls back to scipy if missing.
 
-## Next
-1. finish sweep4 -> choose scoop; re-check tee regular cap 0 (armhole drop 0.025 still small?)
-2. regression tests for F008/F009 (tests/regression/*.py)
-3. AUDIT.md ranked deficiency table
-4. Then 7B textile library.
+## Session 1 result (7A checkpoint, commit after 96d5a75)
+- Defaults now: true-girth sleeve width, rest-length tube layout, armhole solved for CAP_TARGET
+  (fitted 5.5 / regular 5.0 / relaxed 4.5 / oversized 3.0 cm x s). Regression suite 4/4 PASS.
+- sweep8 (all tops, final defaults): sleeve weft p50 1.00 everywhere; long-sleeve hem gap 1.2 mm.
+- Evidence sheet: full_proj/deliver/r7_sleeves_before_after.jpg
+
+## Next (in order)
+1. Remaining sleeve defects: soft front-shoulder fold on the regular tee (side view); upper-sleeve
+   warp 1.3 on tee/longsleeve; hoodie hood lumps + neck gap. Try asymmetric cap (fuller back),
+   pitch-aligned cap top, cap ease per fabric; then raglan + kimono blocks.
+2. Collar stand-off (audit #5): rib band with negative ease (85-90 % of neckline).
+3. 7B textile library: 20 materials (sim + shader presets), same-pattern shirt in silk/cotton/denim/
+   leather clay test.
+4. 7D stretch garments (audit #3, #4), 7E finishing, 7C shaders, rig + pose tests, 9 outfits.
