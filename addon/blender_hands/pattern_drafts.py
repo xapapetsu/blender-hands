@@ -4,7 +4,7 @@ import math
 import bmesh
 import bpy
 import numpy as np
-from mathutils import Vector
+from mathutils import Matrix, Vector
 
 from . import clothing as CL
 from . import construction as CN
@@ -177,8 +177,12 @@ def _covered(B, ob, hd_arr):
     bm.transform(B.obj.matrix_world)
     bm.normal_update()
     out = []
+    # around the neck a collar leaf rolls 3-4 cm away from the skin: a hit that far out does not hide
+    # the skin (masked neck showed as black stair-steps under a shirt collar, F019)
+    z_neck = B.m["shoulder"] if "shoulder" in B.m else B.m["neck"] - 0.06
     for v in bm.verts:
-        loc, n, fi, d = bvh.ray_cast(v.co + v.normal * 0.0005, v.normal, 0.045)
+        reach = 0.012 if v.co.z > z_neck else 0.045
+        loc, n, fi, d = bvh.ray_cast(v.co + v.normal * 0.0005, v.normal, reach)
         if loc is None:
             # skin poking *through* the garment (e.g. bust under a tee that draped on the smoothed
             # bra proxy): the garment lies just inside -> hide it too
@@ -193,7 +197,7 @@ def _covered(B, ob, hd_arr):
 
 
 def make(kind, B, fit, fabric, color, name, p):
-    if kind in ("tee", "longsleeve", "sweatshirt"):
+    if kind in ("tee", "longsleeve", "sweatshirt", "shirt"):
         return make_top(kind, B, fit, fabric, color, name, p)
     if kind in ("trousers", "shorts", "jeans", "leggings", "bike_shorts"):
         from . import pattern_bottoms
@@ -350,14 +354,175 @@ def _collar_finish(ob, k, color, name):
         vg.add([int(i) for i in np.nonzero(pid == k)[0]], 1.0, "REPLACE")
 
 
+
+# ------------------------------------------------------------------ woven shirt (7E)
+def draft_shirt_collar(front, back, s, stand_h=0.03, leaf_h=0.046):
+    """Two-piece shirt collar: a stand sewn to the (split) neckline, centre front to centre front,
+    and a leaf (fall) sewn to the top of the stand and folded down over it."""
+    from .patterns import Panel
+    fl, bl = PT.polylen(front.seg("neck_L")), PT.polylen(back.seg("neck_L"))
+    br, fr = PT.polylen(back.seg("neck_R")), PT.polylen(front.seg("neck_R"))
+    Lc = fl + bl + br + fr
+    h1, h2 = stand_h * s, leaf_h * s
+    xs = np.cumsum([0, fl, bl, br, fr])
+    seg = lambda a, b: np.array([[a, 0.0], [b, 0.0]])
+    stand = Panel("stand", [("sF_L", seg(xs[0], xs[1])), ("sB_L", seg(xs[1], xs[2])), ("sB_R", seg(xs[2], xs[3])),
+                            ("sF_R", seg(xs[3], xs[4])), ("endB", np.array([[Lc, 0.0], [Lc, h1]])),
+                            ("stand_top", np.array([[Lc, h1], [0.0, h1]])), ("endA", np.array([[0.0, h1], [0.0, 0.0]]))])
+    # leaf: bottom sewn to the stand top; outer edge spread 8 % so it rolls over the stand; points
+    # folded down, the leaf's outer edge lies on a circle ~ (h2 - h1) larger in radius than the stand
+    # top: it needs ~2pi*(h2-h1)*k more length or it stands out like a funnel (F018). Real collars get
+    # it from the leaf's curved (convex) neck edge; here: a fan-shaped leaf.
+    spread = 2 * math.pi * (h2 - h1 + 0.004) * 0.85
+    ext = 0.018 * s                                     # collar points beyond the stand ends
+    leaf = Panel("leaf", [("attach", np.array([[0.0, 0.0], [Lc, 0.0]])),
+                          ("lend_B", np.array([[Lc, 0.0], [Lc + spread / 2 + ext, h2]])),
+                          ("outer", np.array([[Lc + spread / 2 + ext, h2], [-spread / 2 - ext, h2]])),
+                          ("lend_A", np.array([[-spread / 2 - ext, h2], [0.0, 0.0]]))])
+    stand.meta = {"Lc": Lc, "h": h1}
+    leaf.meta = {"Lc": Lc, "h": h2, "spread": spread + 2 * ext}
+    return stand, leaf
+
+
+def arrange_shirt_collar(B, stand, leaf, front, back):
+    fL = front.place(front.seg("neck_L"))
+    bL = back.place(back.seg("neck_L"))
+    bR = back.place(back.seg("neck_R"))
+    fR = front.place(front.seg("neck_R"))
+    cfx = B.m["cx"]
+    # chain CF -> -x side -> CB -> +x side -> CF, orienting each piece by continuity
+    pieces = [fL, bL, bR, fR]
+    chain = []
+    cur = None
+    for k, P in enumerate(pieces):
+        if k == 0:
+            P = P if abs(P[0, 0] - cfx) < abs(P[-1, 0] - cfx) else P[::-1]
+        else:
+            P = P if np.linalg.norm(P[0] - cur) < np.linalg.norm(P[-1] - cur) else P[::-1]
+        chain.append(P if not chain else P[1:])
+        cur = P[-1]
+    loop = np.concatenate(chain)
+    la = np.r_[0, np.cumsum(np.linalg.norm(np.diff(loop, axis=0), axis=1))]
+    c_xy = loop[:, :2].mean(0)
+    Lc = stand.meta["Lc"]
+
+    def at(xf):
+        A = np.c_[[np.interp(np.clip(xf, 0, 1) * la[-1], la, loop[:, k]) for k in range(3)]].T
+        rad = A[:, :2] - c_xy
+        rad /= np.linalg.norm(rad, axis=1, keepdims=True) + 1e-9
+        d = np.c_[-rad * 0.12, np.ones(len(A))]
+        d /= np.linalg.norm(d, axis=1, keepdims=True)
+        return A, rad, d
+
+    def fs(V):
+        A, rad, d = at(V[:, 0] / Lc)
+        return A + d * V[:, 1:2] + np.c_[rad * 0.002, np.zeros(len(V))]
+
+    def fl(V):
+        sp_ = leaf.meta["spread"]
+        frac = V[:, 1] / leaf.meta["h"]
+        half_extra = (sp_ / 2) * frac
+        xf = (V[:, 0] + half_extra) / (Lc + 2 * half_extra)     # each row spans the whole collar
+        A, rad, d = at(xf)
+        top = A + d * stand.meta["h"] + np.c_[rad * 0.002, np.zeros(len(V))]
+        # folded down over the outside of the stand, rolling out onto the shoulders
+        down = -d + np.c_[rad * 0.6, np.zeros(len(V))]
+        down /= np.linalg.norm(down, axis=1, keepdims=True)
+        return top + np.c_[rad * 0.0035, np.zeros(len(V))] + down * V[:, 1:2]
+    stand.place = fs
+    leaf.place = fl
+
+
+def _shirt_details(ob, B, panels, fabric, color, name, hem, s):
+    """Placket patch at CF, back yoke seam, buttons on the simulated front."""
+    from . import fabrics as FB
+    me = ob.data
+    gv = lambda n: np.array([d.value for d in me.attributes[n].data])
+    pid, pu, pv = gv("panel"), gv("pu"), gv("pv")
+    names = [p.name for p in panels]
+    kf, kb = names.index("front"), names.index("back")
+    ytop_f = float(pv[pid == kf].max())
+    ytop_b = float(pv[pid == kb].max())
+    parts = []
+    # placket: 3.5 cm strip centred on CF (front only), double-layer patch, topstitched both edges
+    inside = np.where(pid == kf, 0.0175 * s - np.abs(pu), -1.0)
+    parts.append(CN.patch(ob, inside, 0.0007, PT.mech_of(fabric)[7] * 2, fabric, color, "placket",
+                          stitch=(0.003, 0.0145 * s)))
+    # back yoke: horizontal seam 9 cm below the back neck, felled
+    yk = np.where(pid == kb, pv - (ytop_b - 0.09 * s), 1.0).astype(np.float32)
+    a = me.attributes.get("yoke_sdf") or me.attributes.new("yoke_sdf", "FLOAT", "POINT")
+    a.data.foreach_set("value", yk)
+    seams = {at.name: "felled" for at in me.attributes if at.name.endswith("_sdf") and not at.name.startswith("_seam")}
+    mat = FB.make_fabric(f"{name}_{fabric}_s", fabric, color, features={"grain": True, "seams": seams, "hem": hem})
+    me.materials[0] = mat
+    # buttons along CF (on the placket), first 6 cm below the collar seam, every ~9 cm
+    X = np.array([v.co[:] for v in me.vertices])
+    me.calc_normals_split() if hasattr(me, "calc_normals_split") else None
+    N = np.array([v.normal[:] for v in me.vertices])
+    front_idx = np.nonzero((pid == kf) & (np.abs(pu) < 0.006))[0]
+    ys = np.arange(ytop_f - 0.075 * s, float(pv[pid == kf].min()) + 0.1 * s, -0.09 * s)
+    bmat = _button_material()
+    for i, y in enumerate(ys):
+        j = front_idx[np.argmin(np.abs(pv[front_idx] - y))]
+        parts.append(_button(f"{name}_button{i}", X[j], N[j], bmat, ob, lift=PT.mech_of(fabric)[7] * 3 + 0.0012))
+    return [p for p in parts if p]
+
+
+def _button_material():
+    m = bpy.data.materials.get("BH_ShirtButton") or bpy.data.materials.new("BH_ShirtButton")
+    m.use_nodes = True
+    b = m.node_tree.nodes.get("Principled BSDF")
+    b.inputs["Base Color"].default_value = (0.82, 0.8, 0.74, 1)
+    b.inputs["Roughness"].default_value = 0.35
+    b.inputs["Subsurface Weight"].default_value = 0.2
+    return m
+
+
+def _button(name, p, n, mat, parent, r=0.0055, t=0.0022, lift=0.002):
+    """4-hole shirt button: bevelled disc with a dished face and four through-holes."""
+    bm = bmesh.new()
+    bmesh.ops.create_cone(bm, cap_ends=True, segments=24, radius1=r, radius2=r, depth=t)
+    holes = []
+    for hx, hy in ((0.0012, 0.0012), (-0.0012, 0.0012), (0.0012, -0.0012), (-0.0012, -0.0012)):
+        hb = bmesh.ops.create_cone(bm, cap_ends=True, segments=8, radius1=0.00045, radius2=0.00045, depth=t * 1.6,
+                                   matrix=Matrix.Translation((hx, hy, 0)))
+        holes.append(hb)
+    me = bpy.data.meshes.new(name)
+    bm.to_mesh(me)
+    bm.free()
+    ob = bpy.data.objects.new(name, me)
+    bpy.context.scene.collection.objects.link(ob)
+    # holes as boolean difference of the small cylinders: split islands
+    me.materials.append(mat)
+    nv = Vector(n).normalized()
+    ob.matrix_world = Matrix.Translation(Vector(p) + nv * (lift + t / 2)) @ nv.to_track_quat("Z", "Y").to_matrix().to_4x4()
+    bev = ob.modifiers.new("Bevel", "BEVEL")
+    bev.width = 0.0005
+    bev.segments = 2
+    ob.parent = parent
+    ob.matrix_parent_inverse = parent.matrix_world.inverted()
+    ob["bh_part"] = "button"
+    return ob.name
+
+
 def make_top(kind, B, fit, fabric, color, name, p):
-    fabric = fabric or {"tee": "jersey", "longsleeve": "jersey", "sweatshirt": "fleece", "hoodie": "fleece"}[kind]
-    sleeve = {"tee": "short", "longsleeve": "long", "sweatshirt": "long", "hoodie": "long"}[kind]
+    fabric = fabric or {"tee": "jersey", "longsleeve": "jersey", "sweatshirt": "fleece", "hoodie": "fleece",
+                        "shirt": "cotton_poplin"}[kind]
+    sleeve = {"tee": "short", "longsleeve": "long", "sweatshirt": "long", "hoodie": "long", "shirt": "long"}[kind]
+    shirt = kind == "shirt"
+    s_ = B.m["height"] / 1.65
+    if shirt:
+        # woven shirt block: more chest ease than knits, shirt neckline, curved shirt-tail hem
+        dr = dict(p.get("draft") or {})
+        dr.setdefault("chest_ease", {"fitted": 0.08, "regular": 0.11, "relaxed": 0.18, "oversized": 0.3}[fit])
+        dr.setdefault("shirttail", (0.035 * s_, 0.035 * s_))
+        dr.setdefault("sleeve_ease", 0.07)
+        p = dict(p, draft=dr, neck=p.get("neck", "shirt"), length=p.get("length", "long"))
     length = p.get("length", "hip" if kind in ("tee", "longsleeve") else "long")
     hood = kind == "hoodie" and p.get("hood", True)
     panels, info = PT.draft_top(B, fit, length=length, sleeve=p.get("sleeve", sleeve), neck=p.get("neck", "crew"),
                                 opts=p.get("draft"),
-                                split_neck=hood)
+                                split_neck=hood or shirt)
     PT.arrange_top(B, panels, info, gap=p.get("gap", 0.03))
     seams = list(PT.SEAMS_TOP) + _cap_seams(panels, None)
     attach = {}                       # sleeves are lofted onto the armholes (patterns.arrange_top)
@@ -371,7 +536,15 @@ def make_top(kind, B, fit, fabric, color, name, p):
                   ("hood_P", "crown", "hood_N", "crown")]
         attach.update({"hood_P": 0.06, "hood_N": 0.06})
     # rib collars belong to knits; wovens/leather get a bound (faced) neckline instead
-    sewn_collar = (not hood) and p.get("collar", "sewn") == "sewn" and PT.mech_of(fabric)[8] == "knit"
+    sewn_collar = (not hood) and (not shirt) and p.get("collar", "sewn") == "sewn" and PT.mech_of(fabric)[8] == "knit"
+    if shirt:
+        byn = {q.name: q for q in panels}
+        st_p, lf_p = draft_shirt_collar(byn["front"], byn["back"], s_)
+        arrange_shirt_collar(B, st_p, lf_p, byn["front"], byn["back"])
+        panels += [st_p, lf_p]
+        seams += [("front", "neck_L", "stand", "sF_L"), ("back", "neck_L", "stand", "sB_L"),
+                  ("back", "neck_R", "stand", "sB_R"), ("front", "neck_R", "stand", "sF_R"),
+                  ("stand", "endA", "stand", "endB"), ("stand", "stand_top", "leaf", "attach")]
     if sewn_collar:
         byn = {q.name: q for q in panels}
         cw = {"tee": 0.018, "longsleeve": 0.016, "sweatshirt": 0.022}.get(kind, 0.018) * B.m["height"] / 1.65
@@ -392,16 +565,28 @@ def make_top(kind, B, fit, fabric, color, name, p):
         vg = ob.vertex_groups.new(name="rib_tension")
         vg.add([int(i) for i in np.nonzero(data["pid"] == k_col)[0]], 1.0, "REPLACE")
         stiff_group = ("rib_tension", p.get("rib_tension_mult", 5.0))
+    bend_group = None
+    if shirt:
+        names_ = [q.name for q in panels]
+        ks = [names_.index("stand"), names_.index("leaf")]
+        vg2 = ob.vertex_groups.new(name="interfacing")
+        vg2.add([int(i) for i in np.nonzero(np.isin(data["pid"], ks))[0]], 1.0, "REPLACE")
+        bend_group = ("interfacing", p.get("interfacing", 12.0))
     col = _proxy_collider(B, tops=True)
     mech = PT.mech_of(fabric)
     try:
         sim = PT.sew_simulate(ob, B, mech, frames=p.get("frames", 95), collider_obj=col,
                               mass_scale=p.get("mass_scale", 1.0), stiff_scale=p.get("stiff_scale", 1.0),
-                              stiff_group=stiff_group, sew_frames=p.get("sew_frames", 55))
+                              stiff_group=stiff_group, sew_frames=p.get("sew_frames", 55), bend_group=bend_group)
     finally:
         _drop_collider(col)
     hem = (0.018, "coverstitch") if fabric in ("jersey",) else (0.0, "none")
-    bands = [] if sewn_collar else [("top", 0.018, 0.001, 0.0014, "rib", (0.0045, 0.0105))]
+    bands = [] if (sewn_collar or shirt) else [("top", 0.018, 0.001, 0.0014, "rib", (0.0045, 0.0105))]
+    if shirt:
+        hem = (0.006, "single")
+        cw_ = 0.06 * s_
+        bands = [("cuff_L", cw_, 0.0012, PT.mech_of(fabric)[7] * 3, fabric, (0.004, cw_ - 0.004)),
+                 ("cuff_R", cw_, 0.0012, PT.mech_of(fabric)[7] * 3, fabric, (0.004, cw_ - 0.004))]
     if kind in ("sweatshirt", "hoodie"):
         bands = [("bottom", 0.06, 0.0015, 0.0022, "rib", (0.004,)),
                  ("cuff_L", 0.055, 0.0013, 0.002, "rib", (0.004,)), ("cuff_R", 0.055, 0.0013, 0.002, "rib", (0.004,))]
@@ -410,6 +595,8 @@ def make_top(kind, B, fit, fabric, color, name, p):
     finfo, X, hd = _finish(ob, B, data, fabric, PT.SHADER_OF.get(fabric, fabric), color, name, fams, hem, bands, mech=mech)
     if sewn_collar:
         _collar_finish(ob, len(panels) - 1, color, name)
+    if shirt:
+        finfo["parts"] += _shirt_details(ob, B, panels, fabric, color, name, hem, s_)
     if kind == "hoodie" and p.get("pocket", True):
         finfo["parts"].append(_kangaroo_pocket(ob, B, fabric, color, name))
     import json as _json

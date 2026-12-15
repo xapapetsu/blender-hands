@@ -20,11 +20,14 @@ FABRICS = {
     "cotton_knit": {"color": (0.8, 0.8, 0.8), "rough": 0.9, "sheen": 0.3, "structure": "knit", "pitch": 0.001,
                     "heather": 0.05, "thickness": 0.0009,
                     "cloth": {"mass": 0.15, "tension": 10, "shear": 4, "bending": 0.08}},
-    "spandex": {"color": (0.03, 0.03, 0.035), "rough": 0.58, "sheen": 0.5, "sheen_rough": 0.3, "structure": "micro",
-                "pitch": 0.0005, "stretch_white": 0.35, "thickness": 0.0006,
-                "cloth": {"mass": 0.12, "tension": 6, "shear": 3, "bending": 0.05}},
-    "swim": {"color": (0.08, 0.12, 0.35), "rough": 0.62, "sheen": 0.3, "sheen_rough": 0.35,
-             "structure": "micro", "pitch": 0.0005, "stretch_white": 0.12, "thickness": 0.0007,
+    # Compression / swim knits (round 7, 7D): nylon-elastane jersey is diffuse-dominant with a soft
+    # grazing sheen and a visible fine knit (wale pitch ~0.5-0.6 mm). The old values (rough 0.58,
+    # full specular, smooth noise 'micro') rendered as vinyl/latex ("painted on", audit #10).
+    "spandex": {"color": (0.03, 0.03, 0.035), "rough": 0.7, "spec": 0.3, "sheen": 0.2, "sheen_rough": 0.45,
+                "structure": "knit", "pitch": 0.00055, "knit_depth": 0.35, "stretch_white": 0.09,
+                "thickness": 0.0006, "cloth": {"mass": 0.12, "tension": 6, "shear": 3, "bending": 0.05}},
+    "swim": {"color": (0.08, 0.12, 0.35), "rough": 0.66, "spec": 0.32, "sheen": 0.45, "sheen_rough": 0.45,
+             "structure": "knit", "pitch": 0.0005, "knit_depth": 0.3, "stretch_white": 0.14, "thickness": 0.0007,
              "cloth": {"mass": 0.12, "tension": 6, "shear": 3, "bending": 0.05}},
     "sheer": {"color": (0.02, 0.018, 0.018), "rough": 0.45, "sheen": 0.5, "structure": "micro", "pitch": 0.0004,
               "alpha": True, "thickness": 0.0002, "cloth": {"mass": 0.05, "tension": 5, "shear": 2, "bending": 0.02}},
@@ -149,6 +152,8 @@ def make_fabric(name, kind, color=None, features=None, overrides=None):
     b = _n(nt, "ShaderNodeBsdfPrincipled", (900, 0))
     col = tuple(color)[:3] if color else spec["color"]
     b.inputs["Roughness"].default_value = spec["rough"]
+    if "spec" in spec:
+        b.inputs["Specular IOR Level"].default_value = spec["spec"]
     b.inputs["Sheen Weight"].default_value = spec.get("sheen", 0.0)
     b.inputs["Sheen Roughness"].default_value = spec.get("sheen_rough", 0.4)
     if spec.get("coat"):
@@ -267,8 +272,13 @@ def make_fabric(name, kind, color=None, features=None, overrides=None):
         ridge = g.maprange(cv, 0.15, 0.9, 0.0, spec["abrade"])
         C = g.mixc(C, (0.12, 0.2, 0.32), ridge)
     if spec.get("stretch_white"):
-        ridge = g.maprange(cv, 0.05, 0.6, 0.0, spec["stretch_white"])
-        C = g.mixc(C, tuple(min(1, c * 2.5 + 0.06) for c in col), ridge)
+        # stretched knit opens: lighter yarn tips show ("grin-through"). Driven by measured area
+        # stretch when the garment carries it (bh_stretch, pattern garments) and by convexity (the
+        # body pushing through: knees, seat, bust) for fitted shells.
+        ridge = g.maprange(cv, 0.0, 0.5, 0.0, spec["stretch_white"])
+        st_ = g.maprange(g.attr("bh_stretch"), 1.05, 1.35, 0.0, spec["stretch_white"])
+        amt_ = g.math("MAXIMUM", ridge, st_)
+        C = g.mixc(C, tuple(min(1, c * 2.2 + 0.07) for c in col), amt_)
     if spec.get("edge_wear"):
         ridge = g.maprange(cv, 0.3, 1.0, 0.0, spec["edge_wear"])
         C = g.mixc(C, tuple(min(1, c * 3 + 0.05) for c in col), ridge)
@@ -313,8 +323,8 @@ def make_fabric(name, kind, color=None, features=None, overrides=None):
                 pass
     if fine_h is not None:
         bump = g.node("ShaderNodeBump")
-        bump.inputs["Strength"].default_value = {"rib": 0.4, "twill": 0.15, "grain": 0.4, "knit": 0.18,
-                                                 "plain": 0.25}.get(st, 0.12)
+        bump.inputs["Strength"].default_value = spec.get("knit_depth", {"rib": 0.4, "twill": 0.15, "grain": 0.4,
+                                                                         "knit": 0.18, "plain": 0.25}.get(st, 0.12))
         bump.inputs["Distance"].default_value = pitch * 0.25
         L.new(fine_h, bump.inputs["Height"])
         L.new(bump.outputs["Normal"], b.inputs["Normal"])

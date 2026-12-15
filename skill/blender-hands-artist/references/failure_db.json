@@ -256,7 +256,7 @@
   "prevention": "textiles.BEND_MAX",
   "validation": "E 200 -> dc 0.55 stable, E 1000 -> 0.97",
   "confidence": "confirmed",
-  "status": "validated"
+  "status": "superseded by F017"
  },
  {
   "id": "F015",
@@ -296,5 +296,77 @@
   "validation": "jeans regression PASS (0.0 % inside, 1.55 % inverted)",
   "confidence": "confirmed",
   "status": "validated"
+ },
+ {
+  "id": "F017",
+  "symptom": "stiff textiles (denim, leather) indistinguishable in garments; stiffness capped to avoid tunnelling",
+  "categories": [
+   "stiff wovens",
+   "leather"
+  ],
+  "root_cause": "E002 misdiagnosed as a stiffness limit: it is a timestep limit. quality 10 tunnels at bend 200; quality 20 holds 200 (dc 0.76), quality 35 holds 600 (dc 0.92) at full mass",
+  "repro": "r7/qtest.py",
+  "failed_fixes": [
+   "mass reduction (F016: breaks tight garments)",
+   "garment bend cap 20/60"
+  ],
+  "fix": "real mass up to bend 1000; solver quality = clamp(10*sqrt(bend/50), base, 45)",
+  "prevention": "sew_simulate scales quality with bending",
+  "validation": "denim/leather shirts: seams closed, 0.04-0.06 % inside, inverted 1.3-2 %; clay shows denim bell hem vs leather boxy",
+  "confidence": "confirmed",
+  "status": "validated (cost: stiff garments ~3x slower)"
+ },
+ {
+  "id": "F018",
+  "symptom": "shirt collar leaf stands out like a funnel / pops up at the back; result changes between rebuilds",
+  "categories": [
+   "shirt collars",
+   "folded collars"
+  ],
+  "root_cause": "(1) leaf outer edge ~equal to stand length: folded down it must lie on a circle ~(h_leaf-h_stand) larger -> needs +2pi*dh length; (2) without interfacing the folded leaf has no preferred roll -> chaotic",
+  "repro": "pattern_garment shirt, seeds 1/2",
+  "failed_fixes": [
+   "rectangular leaf +2 cm points"
+  ],
+  "fix": "fan-shaped leaf (+0.85*2pi*(dh+4mm)); build collar already folded; 'interfacing' vertex group with bending x12 so the as-built (pressed) fold is the bending rest shape",
+  "prevention": "draft_shirt_collar / bend_group",
+  "validation": "two seeds give the same folded collar; still bulky at the points (open)",
+  "confidence": "supported",
+  "status": "partially fixed"
+ },
+ {
+  "id": "F019",
+  "symptom": "black stair-step holes in the neck under a shirt collar",
+  "categories": [
+   "masking",
+   "collars"
+  ],
+  "root_cause": "_covered masks skin whose normal ray hits the garment within 4.5 cm; a rolled collar 3-4 cm off the neck counted as covering it",
+  "repro": "shirt collar",
+  "failed_fixes": [],
+  "fix": "ray reach 1.2 cm above the shoulder line",
+  "prevention": "_covered",
+  "validation": "neck gaps gone (2 seeds)",
+  "confidence": "confirmed",
+  "status": "validated"
+ },
+ {
+  "id": "F020",
+  "symptom": "compression wear and swimwear render as vinyl/latex ('painted on', audit #10)",
+  "categories": [
+   "leggings",
+   "sports bra",
+   "swimwear"
+  ],
+  "root_cause": "shader: roughness 0.58-0.62 with full specular and a smooth-noise 'micro' structure (no knit), whitening only from fold convexity",
+  "repro": "studio close-up of activewear",
+  "failed_fixes": [
+   "sheen 0.55 (dark dye turned mid-grey)"
+  ],
+  "fix": "diffuse-dominant knit: rough 0.66-0.70, specular level 0.28-0.32, sheen 0.2-0.45, fine jersey wales (0.5-0.55 mm) bump, stretch-whitening from measured area stretch (bh_stretch) or convexity",
+  "prevention": "fabrics.FABRICS spandex/swim",
+  "validation": "studio close-up: wet-look highlights gone, seams visible",
+  "confidence": "supported (visual)",
+  "status": "validated visually; needs lighting-environment check"
  }
 ]

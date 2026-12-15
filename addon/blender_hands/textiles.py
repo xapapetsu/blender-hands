@@ -113,7 +113,10 @@ BEND_MAX = 60.0
 # crumple and invert (jeans: 34 % inverted faces, F016); garments therefore saturate at E = 240,
 # i.e. denim/leather drape less stiffly than their calibrated targets (documented limitation).
 MASS_MIN = 0.25
-BEND_MAX_GARMENT = 20.0
+# E002 revisited: the tunnelling at high bending is a TIMESTEP problem - quality 20 holds bend 200,
+# quality 35 holds bend 600 (drape test). Garments therefore keep real mass up to bend 1000 and the
+# solver quality is scaled with bending (patterns.sew_simulate: q ~ 10*sqrt(bend/50)).
+BEND_MAX_GARMENT = 1000.0
 
 
 # ------------------------------------------------------------------ virtual Cusick drape test
@@ -126,7 +129,7 @@ def _circle_panel(radius, h, rng):
     return PT.mesh_panel(P, h, rng)
 
 
-def drape_test(m, frames=110, h=0.01, seed=0, keep=False):
+def drape_test(m, frames=110, h=0.01, seed=0, keep=False, quality=10):
     """Cusick-style drape: 30 cm specimen on an 18 cm disc. Returns drape coefficient,
     node (fold) count and the mesh name if keep. m = MECH tuple."""
     rng = np.random.default_rng(seed)
@@ -146,7 +149,7 @@ def drape_test(m, frames=110, h=0.01, seed=0, keep=False):
     gsm, ten, comp, shear, bend, fric, damp, thick, kind = m
     cl = ob.modifiers.new("Cloth", "CLOTH")
     s = cl.settings
-    s.quality = 10
+    s.quality = quality
     s.mass = 0.15 * gsm / 160.0
     s.tension_stiffness = ten
     s.compression_stiffness = comp

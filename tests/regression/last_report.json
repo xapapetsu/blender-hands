@@ -1,6 +1,52 @@
 {
+ "shorts_relaxed": {
+  "secs": 327.7,
+  "F008_no_seam_holes": {
+   "pass": true,
+   "value": [
+    58,
+    46,
+    46
+   ]
+  },
+  "seams_closed": {
+   "pass": true,
+   "value": 0.27
+  },
+  "body_penetration": {
+   "pass": true,
+   "value": 0.0
+  },
+  "F002_inverted_faces": {
+   "pass": true,
+   "value": 0.03
+  }
+ },
+ "trousers_wide": {
+  "secs": 328.3,
+  "F008_no_seam_holes": {
+   "pass": true,
+   "value": [
+    54,
+    51,
+    51
+   ]
+  },
+  "seams_closed": {
+   "pass": true,
+   "value": 0.38
+  },
+  "body_penetration": {
+   "pass": true,
+   "value": 0.0
+  },
+  "F002_inverted_faces": {
+   "pass": true,
+   "value": 1.55
+  }
+ },
  "jeans": {
-  "secs": 230.2,
+  "secs": 292.0,
   "F008_no_seam_holes": {
    "pass": true,
    "value": [
@@ -11,7 +57,7 @@
   },
   "seams_closed": {
    "pass": true,
-   "value": 1.45
+   "value": 1.43
   },
   "body_penetration": {
    "pass": true,
@@ -19,7 +65,38 @@
   },
   "F002_inverted_faces": {
    "pass": true,
-   "value": 1.55
+   "value": 0.67
+  }
+ },
+ "tee_regular": {
+  "secs": 129.5,
+  "F008_no_seam_holes": {
+   "pass": true,
+   "value": [
+    90,
+    29,
+    26,
+    29
+   ]
+  },
+  "seams_closed": {
+   "pass": true,
+   "value": 0.85
+  },
+  "body_penetration": {
+   "pass": true,
+   "value": 0.19
+  },
+  "F002_inverted_faces": {
+   "pass": true,
+   "value": 1.59
+  },
+  "F009_sleeve_weft_p50": {
+   "pass": true,
+   "value": [
+    1.005,
+    0.998
+   ]
   }
  }
 }

@@ -16,8 +16,11 @@ CASES = {
     "longsleeve_fitted": ("longsleeve", "fitted", {"h": 0.011}, ["openings", "seams", "sleeve_weft_fitted", "inside"]),
     "skirt_aline": ("skirt", "regular", {"length": "midi", "shape": "aline"}, ["openings", "seams", "inside"]),
     "jeans": ("jeans", "regular", {"h": 0.011}, ["openings", "seams", "inside", "orient"]),
+    # loose wovens on the calibrated library (stiff -> high solver quality path, F017)
+    "shorts_relaxed": ("shorts", "regular", {"h": 0.011}, ["openings", "seams", "inside", "orient"]),
+    "trousers_wide": ("trousers", "regular", {"h": 0.012, "cut": "wide"}, ["openings", "seams", "inside", "orient"]),
 }
-EXPECTED_OPENINGS = {"tee": 4, "longsleeve": 4, "skirt": 2, "jeans": 3}
+EXPECTED_OPENINGS = {"tee": 4, "longsleeve": 4, "skirt": 2, "jeans": 3, "shorts": 3, "trousers": 3}
 
 
 def sleeve_weft(me, k):

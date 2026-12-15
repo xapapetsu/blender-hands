@@ -506,6 +506,7 @@ def _draft_top(B, fit="regular", length="hip", sleeve="short", neck="crew", g=No
     ce, ad_add, se, cap = TOP_EASE[fit]
     se = o.get("sleeve_ease", se)
     ad_add = o.get("armhole_drop", ad_add)
+    ce = o.get("chest_ease", ce)
     hw = (g["bust"] + ce) / 4                       # quarter girth = half panel width
     drop = {"fitted": -0.008, "regular": -0.004, "relaxed": 0.03, "oversized": 0.06}[fit]  # set-in seam at the acromion
     drop = o.get("shoulder_drop", drop)
@@ -535,7 +536,7 @@ def _draft_top(B, fit="regular", length="hip", sleeve="short", neck="crew", g=No
     ad = (g["shoulder_z"] - m["armpit"]) + ad_add + drop * 0.6
     y_top = Lb
     y_ua = y_top - ss - ad
-    fnd = {"crew": 0.062, "scoop": 0.13, "v": 0.15}[neck] * s
+    fnd = {"crew": 0.062, "scoop": 0.13, "v": 0.15, "shirt": 0.05}[neck] * s
     bnd = 0.022 * s
 
     def bodice(neck_drop, y_top, scoop=0.0):
@@ -545,8 +546,14 @@ def _draft_top(B, fit="regular", length="hip", sleeve="short", neck="crew", g=No
         neckc = bezier((nw, y_top), (nw, y_top - neck_drop * 0.55), (nw * 0.55, y_top - neck_drop), (0, y_top - neck_drop), 16)
         arm = bezier((hw, y_ua), (sw + (hw - sw) * 0.15 - scoop, y_ua + 0.004), (sw - scoop * 1.4, y_ua + ad * 0.35),
                      (sw, y_top - ss), 20)
-        half = [("hem_C", np.array([[0, 0], [hw_hem, 0]])),
-                ("side", np.array([[hw_hem, 0], [hw, y_ua]])),
+        if o.get("shirttail"):
+            # curved shirt-tail hem: dips at CF/CB, rises to the side seams
+            dip, rise = o["shirttail"]
+            hemc = bezier((0, -dip), (hw_hem * 0.55, -dip), (hw_hem * 0.85, rise * 0.2), (hw_hem, rise), 18)
+        else:
+            hemc = np.array([[0, 0], [hw_hem, 0]])
+        half = [("hem_C", hemc),
+                ("side", np.array([[hw_hem, hemc[-1, 1]], [hw, y_ua]])),
                 ("armhole", arm),
                 ("shoulder", np.array([[sw, y_top - ss], [nw, y_top]])),
                 ("neck" if split_neck else "neck_C", neckc)]
@@ -911,7 +918,8 @@ def build_garment(name, panels, seams, B, h=0.012, seed=1, attach=None):
 
 
 def sew_simulate(ob, B, mech, frames=115, sew_frames=55, collider_obj=None, quality=10, pin_idx=None,
-                 callback=None, mass_scale=1.0, stiff_scale=1.0, stiff_group=None, shrink=None):
+                 callback=None, mass_scale=1.0, stiff_scale=1.0, stiff_group=None, shrink=None,
+                 bend_group=None):
     """Sewing-spring cloth simulation: gravity off while the seams close, then on to settle."""
     sc = bpy.context.scene
     gsm, ten, comp, shear, bend, fric, damp, thick, kind = mech
@@ -922,7 +930,8 @@ def sew_simulate(ob, B, mech, frames=115, sew_frames=55, collider_obj=None, qual
     collider.collision.cloth_friction = fric
     cl = ob.modifiers.new("Cloth", "CLOTH")
     s = cl.settings
-    s.quality = quality
+    # stiff cloth needs more sub-steps or it tunnels through colliders (E002/F017)
+    s.quality = int(min(45, max(quality, 10 * math.sqrt(max(bend, 1e-3) / 50.0))))
     # mass per vertex from areal density (kg/m^2 * area / verts); Blender expects kg per vertex
     area = sum(p.area for p in ob.data.polygons)
     # Blender's cloth presets are calibrated per vertex at ~1 cm resolution (cotton: 0.3, 15, 0.5);
@@ -960,6 +969,12 @@ def sew_simulate(ob, B, mech, frames=115, sew_frames=55, collider_obj=None, qual
     cl.point_cache.frame_start = 1
     cl.point_cache.frame_end = frames
     sc.frame_start, sc.frame_end = 1, frames
+    if bend_group:
+        # interfaced/pressed regions (collars, cuffs, waistbands): bending rest shape = the mesh as
+        # built (the collar is built folded), so extra bending stiffness holds the pressed roll line
+        gname, mult = bend_group
+        s.vertex_group_bending = gname
+        s.bending_stiffness_max = bend * mult
     if shrink:
         # elastic recovery: the garment is sewn at zero ease, then its rest lengths shrink by `amount`
         # (negative ease) after the seams have closed - a stretch knit gripping the body. Cutting the
