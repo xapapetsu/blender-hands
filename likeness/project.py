@@ -170,7 +170,11 @@ def fill(tex, hit, cover, base_color):
     t[~hit] = base_color
     small = cv2.resize(t, (512, 512), interpolation=cv2.INTER_AREA)
     known = cv2.resize(hit.astype(np.uint8), (512, 512), interpolation=cv2.INTER_NEAREST)
-    small = cv2.inpaint(np.clip(small, 0, 255).astype(np.uint8), (1 - known).astype(np.uint8), 9, cv2.INPAINT_TELEA)
+    # inpaint only near projected skin: far away (other body islands) the flat measured tone is right,
+    # and long-range inpainting drags lip/cheek colours onto hands and feet
+    near = cv2.distanceTransform((1 - known).astype(np.uint8), cv2.DIST_L2, 5) < 24
+    mask = ((1 - known).astype(bool) & near).astype(np.uint8)
+    small = cv2.inpaint(np.clip(small, 0, 255).astype(np.uint8), mask, 9, cv2.INPAINT_TELEA)
     big = cv2.resize(small, (tex.shape[1], tex.shape[0]), interpolation=cv2.INTER_CUBIC).astype(np.float32)
     # soften the boundary between projected and inpainted texels
     m = cv2.GaussianBlur(hit.astype(np.float32), (0, 0), 6)

@@ -221,13 +221,22 @@ def material():
     nt.links.new(info.outputs["Intercept"], pw.inputs[0])
     # dyed streaks are per clump: threshold the (possibly interpolated) mask so it never smears pink
     thr = nt.nodes.new("ShaderNodeMapRange")
-    thr.inputs["From Min"].default_value = 0.42
-    thr.inputs["From Max"].default_value = 0.58
+    thr.inputs["From Min"].default_value = 0.48
+    thr.inputs["From Max"].default_value = 0.6
     nt.links.new(attr.outputs["Fac"], thr.inputs["Value"])
     tip = nt.nodes.new("ShaderNodeMath")
     tip.operation = "MULTIPLY"
     tip.use_clamp = True
-    nt.links.new(thr.outputs["Result"], tip.inputs[0])
+    # only ~60 % of the red-masked clumps carry dye (the reference reads ~20 % streaks overall)
+    sel = nt.nodes.new("ShaderNodeMath")
+    sel.operation = "LESS_THAN"
+    sel.inputs[1].default_value = 0.6
+    nt.links.new(rnd.outputs["Fac"], sel.inputs[0])
+    gate = nt.nodes.new("ShaderNodeMath")
+    gate.operation = "MULTIPLY"
+    nt.links.new(thr.outputs["Result"], gate.inputs[0])
+    nt.links.new(sel.outputs[0], gate.inputs[1])
+    nt.links.new(gate.outputs[0], tip.inputs[0])
     nt.links.new(pw.outputs[0], tip.inputs[1])
     # base: soft black-brown with per-strand variation
     base = nt.nodes.new("ShaderNodeMix")
@@ -238,7 +247,7 @@ def material():
     col = nt.nodes.new("ShaderNodeMix")
     col.data_type = "RGBA"
     nt.links.new(base.outputs["Result"], col.inputs["A"])
-    col.inputs["B"].default_value = (0.17, 0.004, 0.010, 1)     # crimson dye
+    col.inputs["B"].default_value = (0.065, 0.002, 0.005, 1)     # deep crimson dye: reads red in light, never pink
     nt.links.new(tip.outputs[0], col.inputs["Factor"])
     nt.links.new(col.outputs["Result"], h.inputs["Color"])
     h.inputs["Roughness"].default_value = 0.38
@@ -250,7 +259,7 @@ def material():
     return mat
 
 
-def lashes(target, eye_objs, n_upper=110, n_lower=45, name="Lashes", seed=3):
+def lashes(target, eye_objs, n_upper=140, n_lower=60, name="Lashes", seed=3):
     """Upper and lower lashes along the measured lid contours: longest at the outer third,
     curling up (upper) / down (lower)."""
     rng = np.random.default_rng(seed)
@@ -272,24 +281,29 @@ def lashes(target, eye_objs, n_upper=110, n_lower=45, name="Lashes", seed=3):
                 outv /= np.linalg.norm(outv) + 1e-9
                 # t=0 is the outer corner: lashes longest toward the outer third
                 prof = np.exp(-((t - 0.3) / 0.35) ** 2)
+                row = rng.integers(0, 3)                      # lashes grow in 2-3 staggered rows
                 if upper:
-                    Ls = 0.0055 + 0.0045 * prof + rng.uniform(-0.0008, 0.0008)
-                    curl = np.array([0, -0.15, 1.0])
+                    Ls = (0.0052 + 0.0046 * prof) * rng.uniform(0.7, 1.15)
+                    curl = np.array([0, -0.15, 1.0]) * rng.uniform(0.75, 1.25)
                 else:
-                    Ls = 0.0022 + 0.0018 * prof + rng.uniform(-0.0004, 0.0004)
-                    curl = np.array([0, -0.2, -1.0])
-                pts = [p + np.array([0, -0.0006, 0])]
-                d = np.array([0, -1.0, 0]) + outv * 0.25 + curl * 0.2
+                    Ls = (0.0020 + 0.0018 * prof) * rng.uniform(0.7, 1.2)
+                    curl = np.array([0, -0.2, -1.0]) * rng.uniform(0.7, 1.2)
+                root = p + np.array([0, -0.0005 - 0.00025 * row, 0]) + outv * 0.0002 * (row - 1)
+                pts = [root]
+                # outer lashes sweep laterally, inner ones point straighter; per-lash azimuth jitter
+                lat = np.array([outv[0], 0, 0]) * (0.45 * (1 - t)) if upper else np.zeros(3)
+                d = np.array([0, -1.0, 0]) + outv * 0.25 + lat + curl * 0.2 + rng.normal(0, 0.12, 3)
                 for i in range(1, 7):
                     d = d / np.linalg.norm(d) + curl * 0.22
                     pts.append(pts[-1] + d / np.linalg.norm(d) * Ls / 6)
                 pts = np.array(pts)
-                # clump: pull the tip toward the clump centre (every ~4 lashes share a tip)
-                cid = int(t * n / 4)
-                tc = (cid + 0.5) * 4 / n
+                # clumps of 3-6 lashes share a tip region (mascara-like but subtle)
+                csize = 3 + (int(t * 997) % 4)
+                cid = int(t * n / csize)
+                tc = min((cid + 0.5) * csize / n, 1.0)
                 sc_ = tc * seg[-1]
                 pc = np.array([np.interp(sc_, seg, lid[:, j]) for j in range(3)])
-                w_ = np.linspace(0, 0.55, 7)[:, None]
+                w_ = np.linspace(0, rng.uniform(0.35, 0.7), 7)[:, None]
                 pts = pts + (pc - p) * w_
                 strands.append(pts)
     curves = bpy.data.hair_curves.new(name)
@@ -305,3 +319,92 @@ def lashes(target, eye_objs, n_upper=110, n_lower=45, name="Lashes", seed=3):
     ob = bpy.data.objects.new(name, curves)
     bpy.context.scene.collection.objects.link(ob)
     return ob
+
+
+BROWS = {   # MediaPipe face-mesh brow contours, lateral -> medial
+    "r": ([70, 63, 105, 66, 107], [46, 53, 52, 65, 55]),
+    "l": ([300, 293, 334, 296, 336], [276, 283, 282, 295, 285]),
+}
+
+
+def brows(target, head, n=520, name="Brows", seed=11, length=(0.0045, 0.0085)):
+    """Strand eyebrows grown on the skin inside the measured brow region.
+
+    Growth pattern (knowledge/face_study.md §6): the medial head points up and slightly out, the body
+    sweeps laterally with upper hairs angled down and lower hairs angled up (they cross into the
+    brow ridge), the tail points lateral-down. Hairs lie ~15 deg off the skin and curve back to it.
+    """
+    from mathutils import Vector
+    from mathutils.bvhtree import BVHTree
+    rng = np.random.default_rng(seed)
+    dg = bpy.context.evaluated_depsgraph_get()
+    bvh = BVHTree.FromObject(head, dg)
+    M = head.matrix_world
+    strands = []
+    for k, (up_ids, lo_ids) in BROWS.items():
+        up, lo = target[up_ids], target[lo_ids]
+        s_up = np.r_[0, np.cumsum(np.linalg.norm(np.diff(up, axis=0), axis=1))]
+        s_lo = np.r_[0, np.cumsum(np.linalg.norm(np.diff(lo, axis=0), axis=1))]
+        lat = lo[0] - lo[-1]
+        lat /= np.linalg.norm(lat)
+        for _ in range(n):
+            u = rng.random() ** 0.85                            # denser toward the medial head
+            v = rng.random()
+            a = np.array([np.interp(u * s_up[-1], s_up, up[:, j]) for j in range(3)])
+            b = np.array([np.interp(u * s_lo[-1], s_lo, lo[:, j]) for j in range(3)])
+            # brow is thinner at the tail
+            vv = 0.5 + (v - 0.5) * (0.55 + 0.45 * u)
+            p = b + (a - b) * vv
+            loc, nrm, _, _ = bvh.find_nearest(M.inverted() @ Vector(p))
+            if loc is None:
+                continue
+            loc = np.array(M @ loc)
+            nrm = np.array((M.to_3x3() @ nrm).normalized())
+            upv = np.array([0, 0, 1.0])
+            if u > 0.82:                                        # head: up, slightly lateral
+                d = upv * 1.0 + lat * 0.35
+            elif u < 0.3:                                       # tail: lateral, down
+                d = lat * 1.0 - upv * 0.35
+            else:                                               # body: lateral, rows converge
+                d = lat * 1.0 + upv * (0.45 - 0.9 * v)
+            d = d + rng.normal(0, 0.12, 3)
+            d = d - nrm * (d @ nrm)
+            d /= np.linalg.norm(d) + 1e-9
+            d = d * np.cos(0.27) + nrm * np.sin(0.27)
+            L = rng.uniform(*length) * (0.75 if u > 0.82 else 1.0)
+            pts = [loc - nrm * 0.0002]
+            for _i in range(5):
+                d = d - nrm * 0.14
+                d /= np.linalg.norm(d)
+                pts.append(pts[-1] + d * L / 5)
+            strands.append(np.array(pts))
+    curves = bpy.data.hair_curves.new(name)
+    curves.add_curves([6] * len(strands))
+    curves.position_data.foreach_set("vector", np.concatenate(strands).astype(np.float32).ravel())
+    rad = curves.attributes.get("radius") or curves.attributes.new("radius", "FLOAT", "POINT")
+    rad.data.foreach_set("value", np.tile(np.linspace(0.00005, 0.000015, 6), len(strands)).astype(np.float32))
+    ob = bpy.data.objects.new(name, curves)
+    bpy.context.scene.collection.objects.link(ob)
+    return ob
+
+
+def fine_hair_material(name="FineHair", melanin=0.85, redness=0.35, roughness=0.42):
+    """Principled Hair (melanin) for brows/lashes: no dye mask, no tip fade."""
+    mat = bpy.data.materials.new(name)
+    mat.use_nodes = True
+    nt = mat.node_tree
+    nt.nodes.clear()
+    out = nt.nodes.new("ShaderNodeOutputMaterial")
+    h = nt.nodes.new("ShaderNodeBsdfHairPrincipled")
+    try:
+        h.parametrization = "MELANIN"
+    except (AttributeError, TypeError):
+        pass
+    info = nt.nodes.new("ShaderNodeHairInfo")
+    h.inputs["Melanin"].default_value = melanin
+    h.inputs["Melanin Redness"].default_value = redness
+    h.inputs["Roughness"].default_value = roughness
+    h.inputs["Random Color"].default_value = 0.1
+    nt.links.new(info.outputs["Random"], h.inputs["Random"])
+    nt.links.new(h.outputs[0], out.inputs[0])
+    return mat

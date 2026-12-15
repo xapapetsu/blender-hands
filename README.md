@@ -109,3 +109,18 @@ The modeling commands are no longer the limit. The tool can reach **anything** t
 | `anatomy_check` | landmark head vs anthropometric norms |
 
 Knowledge base (`knowledge/`): anatomy study, hair study, production-character case study, and Blender 5.x feature/API notes. These ship as the **blender-hands-artist** skill so future sessions load them.
+
+# Characters: face v2, clothing, shoes, presentation (round 4)
+
+| Tool | Purpose |
+|---|---|
+| `present_views` | review sheet in the fixed format **FRONT, BACK, SIDE, QUARTER**: turntable subject, fixed camera, cyclorama, 4 area lights |
+| `body_measure` | crotch, hip, waist, underbust, bust, armpit, shoulder, neck, knee, ankle heights; arm centrelines |
+| `garment` | 17 garment kinds (tees, tank, longsleeve, leggings, tights, jeans, pants, shorts, swimsuit, briefs, bikini, bras, socks, bodysuit) with fit classes and two build paths: fitted shell with level-set hems, or cloth drape with fabric surplus |
+| `garment_check` | penetration, gap, hem smoothness, thickness, stray geometry |
+| `shoes` | sneaker, runner, boot, flat, slide built from the foot: last, midsole with drop/toe spring, treaded outsole, laces |
+| `fabric_material` | jersey, rib, cotton knit, spandex, swim, sheer, denim (twill + wash + topstitch), twill, satin, canvas, leather, lace, rubber |
+
+Face v2 (likeness pipeline): landmark region masks drive regional skin roughness, a coat lobe and cosmetics (`look_params.json → makeup`); strand brows; clumped multi-row lashes; measured sclera; on full bodies the head's UVs get 5× density, projection stops at the chin and one-sided hair shadows are repaired from the mirrored side.
+
+Studies: `knowledge/face_study.md`, `knowledge/clothing_study.md` (with a table of every failure the renders exposed and its fix).

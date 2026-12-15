@@ -57,31 +57,77 @@ def skin_material():
     tint.inputs["B"].default_value = (*_lpp.get("tint", [1.0, 1.0, 1.0]), 1)
     nt.links.new(tex.outputs["Color"], tint.inputs["A"])
     nt.links.new(tint.outputs["Result"], bsdf.inputs["Base Color"])
-    bsdf.inputs["Subsurface Weight"].default_value = 0.15
-    bsdf.inputs["Subsurface Radius"].default_value = (1.0, 0.38, 0.22)
-    bsdf.inputs["Subsurface Scale"].default_value = 0.002
+    # ---- skin v2 (knowledge/face_study.md §4): measured production ranges -------------------
+    # roughness median ~0.7 in production maps is *glossiness-blended dual lobe*; with Principled
+    # (GGX + thin coat as the sharp lobe) the equivalent is base ~0.55, regionally modulated.
+    bsdf.inputs["Subsurface Weight"].default_value = float(_lpp.get("sss_weight", 0.35))
+    bsdf.inputs["Subsurface Radius"].default_value = (1.0, 0.36, 0.2)
+    bsdf.inputs["Subsurface Scale"].default_value = float(_lpp.get("sss_scale", 0.0022))
+    bsdf.inputs["Subsurface Anisotropy"].default_value = 0.8
+    bsdf.inputs["IOR"].default_value = 1.4
     bsdf.inputs["Specular IOR Level"].default_value = 0.5
-    # roughness: 0.42 with low-frequency variation (oilier T-zone look)
-    tc = node(nt, "ShaderNodeTexCoord", (-900, -400))
-    noise = node(nt, "ShaderNodeTexNoise", (-600, -500))
-    noise.inputs["Scale"].default_value = 60.0
-    nt.links.new(tc.outputs["Object"], noise.inputs["Vector"])
-    rmap = node(nt, "ShaderNodeMapRange", (-300, -500))
-    rmap.inputs["To Min"].default_value = 0.36
-    rmap.inputs["To Max"].default_value = 0.52
-    nt.links.new(noise.outputs["Fac"], rmap.inputs["Value"])
-    nt.links.new(rmap.outputs["Result"], bsdf.inputs["Roughness"])
-    # pores (voronoi, ~0.5 mm) + photo micro detail
-    vor = node(nt, "ShaderNodeTexVoronoi", (-600, -800))
+    bsdf.inputs["Coat Weight"].default_value = float(_lpp.get("coat", 0.08))      # sharp oily lobe
+    bsdf.inputs["Coat Roughness"].default_value = 0.32
+    bsdf.inputs["Coat IOR"].default_value = 1.45
+    tc = node(nt, "ShaderNodeTexCoord", (-1400, -400))
+
+    def attr(name, y):
+        return node(nt, "ShaderNodeAttribute", (-1200, y), attribute_name=name).outputs["Fac"]
+
+    def lerp_to(acc, mask, value, y):
+        m = node(nt, "ShaderNodeMix", (-500, y), data_type="FLOAT")
+        m.inputs["B"].default_value = value
+        nt.links.new(acc, m.inputs["A"])
+        nt.links.new(mask, m.inputs["Factor"])
+        return m.outputs["Result"]
+
+    base_r = node(nt, "ShaderNodeValue", (-900, -300))
+    base_r.outputs[0].default_value = float(_lpp.get("roughness", 0.56))
+    r = base_r.outputs[0]
+    mk = _lpp.get("makeup", {})
+    for i, (nm, val) in enumerate((("r_cheek", 0.6), ("r_tzone", 0.47), ("r_chin", 0.5), ("r_nosetip", 0.42),
+                                   ("r_lips", float(mk.get("lip_roughness", 0.36))), ("r_undereye", 0.5))):
+        r = lerp_to(r, attr(nm, -300 - 120 * i), val, -300 - 120 * i)
+    # pores: rougher in the pit, slight micro breakup everywhere
+    vor = node(nt, "ShaderNodeTexVoronoi", (-900, -1200))
     vor.inputs["Scale"].default_value = 1800.0
     nt.links.new(tc.outputs["Object"], vor.inputs["Vector"])
+    pr = node(nt, "ShaderNodeMapRange", (-700, -1200))
+    pr.inputs["From Min"].default_value = 0.0
+    pr.inputs["From Max"].default_value = 0.5
+    pr.inputs["To Min"].default_value = 0.05
+    pr.inputs["To Max"].default_value = -0.02
+    nt.links.new(vor.outputs["Distance"], pr.inputs["Value"])
+    radd = node(nt, "ShaderNodeMath", (-300, -500), operation="ADD", use_clamp=True)
+    nt.links.new(r, radd.inputs[0])
+    nt.links.new(pr.outputs["Result"], radd.inputs[1])
+    nt.links.new(radd.outputs[0], bsdf.inputs["Roughness"])
+    # cosmetics (look_params.json "makeup"): lip colour, blush, liner, shadow -- applied over albedo
+    col = tint.outputs["Result"]
+    for i, (nm, key, default_col, default_amt) in enumerate((
+            ("r_lips", "lip", (0.32, 0.06, 0.07), 0.0), ("r_cheek", "blush", (0.55, 0.18, 0.16), 0.0),
+            ("r_lid", "shadow", (0.08, 0.05, 0.05), 0.0), ("r_lashline", "liner", (0.01, 0.008, 0.008), 0.0))):
+        amt = float(mk.get(key + "_amount", default_amt))
+        if amt <= 0:
+            continue
+        mx = node(nt, "ShaderNodeMix", (200, 400 + 150 * i), data_type="RGBA",
+                  blend_type="MULTIPLY" if key in ("blush", "shadow") else "MIX")
+        mx.inputs["B"].default_value = (*mk.get(key + "_color", default_col), 1)
+        fm = node(nt, "ShaderNodeMath", (0, 400 + 150 * i), operation="MULTIPLY")
+        fm.inputs[1].default_value = amt
+        nt.links.new(attr(nm, 400 + 150 * i), fm.inputs[0])
+        nt.links.new(fm.outputs[0], mx.inputs["Factor"])
+        nt.links.new(col, mx.inputs["A"])
+        col = mx.outputs["Result"]
+    nt.links.new(col, bsdf.inputs["Base Color"])
+    # micro detail: photo micro + pores
     b1 = node(nt, "ShaderNodeBump", (0, -300))
-    b1.inputs["Strength"].default_value = 0.35
+    b1.inputs["Strength"].default_value = 0.3
     b1.inputs["Distance"].default_value = 0.0004
     nt.links.new(micro.outputs["Color"], b1.inputs["Height"])
     b2 = node(nt, "ShaderNodeBump", (250, -400))
-    b2.inputs["Strength"].default_value = 0.12
-    b2.inputs["Distance"].default_value = 0.00015
+    b2.inputs["Strength"].default_value = 0.18
+    b2.inputs["Distance"].default_value = 0.00012
     nt.links.new(vor.outputs["Distance"], b2.inputs["Height"])
     nt.links.new(b1.outputs["Normal"], b2.inputs["Normal"])
     nt.links.new(b2.outputs["Normal"], bsdf.inputs["Normal"])
@@ -136,10 +182,10 @@ def eye_material(R, side=None, iris_r_local=None):
     pr = rr * 0.38
     cr.elements[0].position, cr.elements[0].color = 0.0, (0.006, 0.004, 0.004, 1)
     cr.elements[1].position, cr.elements[1].color = pr, (0.006, 0.004, 0.004, 1)
-    sclera_c = (0.24, 0.175, 0.16, 1)
+    sclera_c = (0.40, 0.33, 0.30, 1)       # measured production sclera sRGB ~(177,157,151)
     for p, c in ((pr + 0.015, (*dark, 1)), (rr * 0.62, (*light, 1)), (rr * 0.82, (*mid, 1)),
                  (rr * 0.97, (*(dark * 0.45), 1)), (rr * 1.06, (0.22, 0.15, 0.13, 1)), (rr * 1.25, sclera_c),
-                 (1.0, (0.27, 0.20, 0.18, 1))):
+                 (1.0, (0.44, 0.34, 0.31, 1))):
         e = cr.elements.new(min(p, 0.999))
         e.color = c
     nt.links.new(div.outputs[0], ramp.inputs["Fac"])
@@ -153,7 +199,7 @@ def eye_material(R, side=None, iris_r_local=None):
     nt.links.new(ramp.outputs["Color"], mix.inputs["A"])
     nt.links.new(nz.outputs["Color"], mix.inputs["B"])
     sclera = node(nt, "ShaderNodeMix", (600, 200), data_type="RGBA")
-    sclera.inputs["B"].default_value = (0.27, 0.20, 0.18, 1)
+    sclera.inputs["B"].default_value = (0.44, 0.34, 0.31, 1)
     inv = node(nt, "ShaderNodeMath", (300, -200), operation="SUBTRACT")
     inv.inputs[0].default_value = 1.0
     nt.links.new(front.outputs[0], inv.inputs[1])
@@ -212,6 +258,11 @@ def cornea_material():
 
 
 head = bpy.data.objects["Head"]
+from likeness import regions as _REG  # noqa: E402
+_P = np.array([head.matrix_world @ v.co for v in head.data.vertices])
+for _k, _a in _REG.face_masks(_P, target).items():
+    _at = head.data.attributes.get(_k) or head.data.attributes.new(_k, "FLOAT", "POINT")
+    _at.data.foreach_set("value", _a)
 head.data.materials.clear()
 head.data.materials.append(skin_material())
 for k in ("l", "r"):
@@ -257,9 +308,12 @@ elif HG > 0:
     hob, hinfo = HAIR.build(head, target, n_guides=HG, children=HC)
     hob.data.materials.append(HAIR.material())
     print("hair:", hinfo)
-    lob = HAIR.lashes(target, {k: bpy.data.objects[f"Eye_{k}"] for k in ("l", "r")})
-    lm = HAIR.material()
-    lob.data.materials.append(lm)
+# lashes and brows always (they were only built in the strands branch: procedural heads had none)
+lob = HAIR.lashes(target, {k: bpy.data.objects[f"Eye_{k}"] for k in ("l", "r")})
+lob.data.materials.append(HAIR.fine_hair_material("LashHair", melanin=0.97, redness=0.2, roughness=0.35))
+bob = HAIR.brows(target, head, n=int(os.environ.get("BROW_HAIRS", "520")))
+bob.data.materials.append(HAIR.fine_hair_material("BrowHair", melanin=float(os.environ.get("BROW_MELANIN", "0.9")),
+                                                  redness=0.3))
 
 # ---------------------------------------------------------------- lights & world
 if sc.world is None:

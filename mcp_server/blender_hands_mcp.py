@@ -610,5 +610,61 @@ def anatomy_check(landmarks_npy: str, sex: str = "female"):
     return _A.report_text(res)
 
 
+# ---------------------------------------------------------------- presentation & clothing
+@mcp.tool()
+def present_views(objects: Optional[list] = None, views: Optional[list] = None, height: int = 900,
+                  samples: int = 48, exposure: float = 1.0, lens: float = 85.0):
+    """Turntable presentation sheet: FRONT, BACK, SIDE, QUARTER of the subject in a fixed studio
+    (cyclorama, 4 area lights, camera fixed; the subject rotates). Use for every review render."""
+    r = _call("present_views", objects=objects, views=views or ["front", "back", "side", "quarter"],
+              height=height, samples=samples, exposure=exposure, lens=lens)
+    return Image(data=base64.b64decode(r["png_b64"]), format="png")
+
+
+@mcp.tool()
+def body_measure(object: str):
+    """Measure a body mesh: floor, crotch, hip, waist, underbust, bust, armpit, shoulder, neck, knee,
+    ankle heights, torso half-widths and arm centrelines (used to place garment hems)."""
+    r = _call("body_measure", object=object)
+    for a in r.get("arms", {}).values():
+        for k in ("centerline", "radius", "arc"):
+            a.pop(k, None)
+    return _txt(r)
+
+
+@mcp.tool()
+def garment(body: str, kind: str, name: Optional[str] = None, fit: Optional[str] = None,
+            fabric: Optional[str] = None, color: Optional[list] = None, path: Optional[str] = None,
+            params: Optional[dict] = None):
+    """Build a garment on a body. kind: tshirt, tee_fitted, longsleeve, tank, leggings, tights,
+    jeans_skinny, pants_fitted, shorts, swimsuit, briefs, bikini_top, bikini_bottom, sports_bra, bra,
+    socks, bodysuit. fit: compression|fitted|regular|relaxed|oversized. path: fitted (offset shell,
+    level-set hems) | drape (cloth sim with fabric surplus). fabric: jersey, rib, cotton_knit, spandex,
+    swim, sheer, denim, twill, satin, canvas, leather, lace, rubber. params: hem/sleeve/neck_front/
+    rise/inseam/leg_rise/extra_ease/bridge_iters/shrink/collar/features (waistband, fly, back_pockets)."""
+    return _txt(_call("garment", body=body, kind=kind, name=name, fit=fit, fabric=fabric, color=color,
+                      path=path, params=params))
+
+
+@mcp.tool()
+def garment_check(garment: str, body: str):
+    """Validate a garment: body penetration %, gap to the body, hem smoothness (turn angles),
+    thickness present, stray geometry (spikes)."""
+    return _txt(_call("garment_check", garment=garment, body=body))
+
+
+@mcp.tool()
+def shoes(body: str, style: str = "sneaker", color: Optional[list] = None, sole_color: Optional[list] = None):
+    """Generate a fitted pair of shoes: sneaker | runner | boot | flat | slide. Built from the foot:
+    upper (bridged toe box), midsole with heel drop and toe spring, treaded outsole, laces."""
+    return _txt(_call("shoes", body=body, style=style, color=color, sole_color=sole_color))
+
+
+@mcp.tool()
+def fabric_material(name: str, kind: str, color: Optional[list] = None):
+    """Create a fabric material (weave/knit structure, sheen, wash, hem stitch groove)."""
+    return _txt(_call("fabric_material", name=name, kind=kind, color=color))
+
+
 if __name__ == "__main__":
     mcp.run()

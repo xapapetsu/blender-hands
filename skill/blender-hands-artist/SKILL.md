@@ -1,6 +1,6 @@
 ---
 name: blender-hands-artist
-description: Use when modeling, sculpting, texturing, grooming hair, rigging or rendering in Blender through the Blender Hands tools (MCP server + add-on), especially likeness heads from reference photos. Covers the look-point-act loop, full Blender API access, anatomy and hair knowledge, and quality checks.
+description: Use when modeling, sculpting, texturing, grooming hair, dressing characters, rigging or rendering in Blender through the Blender Hands tools (MCP server + add-on), especially likeness heads from reference photos and clothed full-body characters. Covers the look-point-act loop, full Blender API access, anatomy, face, hair and clothing knowledge, and quality checks.
 ---
 
 # Blender Hands: working like a senior Blender artist
@@ -39,17 +39,39 @@ Lessons already paid for (don't repeat them):
 - Textures: strict skin mask + outlier rejection removes jewelry and hair; threshold low-confidence texels; de-light with SH; auto color-match exposure.
 - Hair: section the groom; asymmetric tuck side; drape bangs and face-frame pieces on the face; direct coloring for dyes; Coat ≈ 0 on black hair.
 
-## 3. Knowledge (read when relevant)
+Skin, eyes, brows (see `references/face_study.md` §4–§9):
+- Skin v2 is driven by landmark **region masks** (T-zone, nose tip, cheeks, lips, lids, lash line, under-eye, chin) written as mesh attributes: regional roughness around a 0.56 base, a thin coat (0.08 @ 0.32) as the sharp lobe, SSS 0.45 @ 2.8 mm. Never ship a single roughness value (waxy).
+- Makeup via `look_params.json → makeup` (lip, blush, shadow, liner: colour + amount; lip roughness).
+- Brows are strands (`hair.brows`), lashes are staggered rows with clumps; both are always built.
+- Full-body meshes: the head's UV islands are scaled up before packing (`HEAD_UV_GAIN`), projection stops below the chin (jewellery), hair shadows on the skin are rejected and refilled.
+
+## 3. Clothing and shoes
+
+Read `references/clothing_study.md` first (fit/ease, folds, fabrics, every garment category, the lessons table in §9).
+- `body_measure` → `garment(kind, fit, fabric, color, path, params)` → `garment_check` → `present_views`.
+- Fitted/compression garments: offset shell with **level-set hems** (smooth isoline cuts), Solidify outward, Subdivision. Looser fits bridge body concavities (no navel/crotch suck-in), sleeves flare, and `path="drape"` simulates with fabric surplus (negative shrink) for real folds.
+- Construction details are data: seams, J-fly, back pockets, yoke, waistband and golden topstitching come from per-vertex signed distance fields; tees get a sewn rib collar.
+- `shoes(style=sneaker|runner|boot|flat|slide)`: foot-derived last with a bridged toe box, midsole with heel drop and toe spring, treaded outsole, laces.
+- Gates: penetration < 0.5 %, hem p95 turn < 25°, thickness present, no stray geometry (> 8 cm from the body).
+- Layer inner → outer: underwear/swim → base → bottoms → tops → shoes.
+
+## 4. Presentation
+
+Every review uses `present_views`: **FRONT, BACK, SIDE, QUARTER** in one sheet, fixed studio, the subject on a turntable (camera and lights never move, so views are comparable). Hide other lights first.
+
+## 5. Knowledge (read when relevant)
 
 - `references/anatomy.md`: bony framework, measured norms with ranges, eyes/nose/lips/ear/neck details, muscles, fat pads, skin optics, topology, a "something is off" checklist. Numeric norms are checked by `anatomy_check`.
 - `references/hair.md`: fibre, density/coverage math, growth/whorls/hairlines, haircut geometry (layers, shag), physics, Marschner optics → Principled Hair settings, the Blender 5.x grooming pipeline, failure table.
 - `references/case_study_production_character.md`: what a production character (Genesis 9 based) contains that ours doesn't yet: cornea shell, tear meniscus, mouth interior, lash/brow cards, card hair + hair rig, 600+ FACS/corrective shape keys, dual-lobe skin shader.
 - `references/blender_5x.md`: release highlights 5.0–5.3, API changes, bundled node assets, expert workflow map.
+- `references/face_study.md`: semi-realistic AAA face construction: forms, topology, skin layers and shading, eye construction, brows/lashes, cosmetics, facial variation, the deficiency audit.
+- `references/clothing_study.md`: construction, fit and ease, fold types, fabrics, every garment category incl. swimwear/underwear/shoes, Blender methods, checks, implementation lessons.
 
-## 4. Hair (Blender 5.x)
+## 6. Hair (Blender 5.x)
 
 `hair groom` builds sectioned guides (bangs, frame, side, crown, back) and a live modifier stack: Attach → Interpolate (density mask = `scalp` attribute) → Clump (own guide map, ~6 mm radius, preserve length) → Frizz → Trim (random offset **in metres**, ~3.5 cm) → Set Hair Curve Profile. Then run `hair check` and fix what it flags. For real-time / game targets, plan hair cards baked from strands.
 
-## 5. Reporting
+## 7. Reporting
 
 Lead with the result and the numbers, show the comparison image, then a frank, ranked list of what's still wrong and what you'll do next. Never call something done because it rendered.

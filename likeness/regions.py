@@ -28,3 +28,39 @@ def scalp_mask(P, target, center):
     return el > lim, az, el
 
 
+
+
+# ---------------------------------------------------------------- face region masks (skin v2)
+FACE_REGIONS = {
+    # name: (landmark ids, sigma metres)
+    "r_tzone": ([10, 151, 9, 8, 168, 6, 197, 195, 5], 0.012),
+    "r_nosetip": ([1, 4, 5, 45, 275, 220, 440], 0.007),
+    "r_cheek": ([205, 50, 123, 187, 425, 280, 352, 411], 0.014),
+    "r_lid": ([159, 158, 160, 157, 161, 27, 28, 29, 30, 56, 386, 385, 387, 384, 388, 257, 258, 259, 260, 286], 0.0045),
+    "r_lashline": ([33, 246, 161, 160, 159, 158, 157, 173, 263, 466, 388, 387, 386, 385, 384, 398], 0.0018),
+    "r_undereye": ([230, 231, 229, 228, 450, 451, 449, 448], 0.006),
+    "r_chin": ([152, 175, 199, 200, 18], 0.01),
+}
+LIP_OUTER = [61, 146, 91, 181, 84, 17, 314, 405, 321, 375, 291, 409, 270, 269, 267, 0, 37, 39, 40, 185]
+
+
+def face_masks(P, target):
+    """Per-vertex soft masks (0..1) from 3-D landmarks. Lips use the projected outer-lip polygon
+    (sharp, makeup-ready edge, ~0.6 mm feather) gated by depth so the teeth/chin are excluded."""
+    from matplotlib.path import Path
+    from scipy.spatial import cKDTree
+    out = {}
+    for name, (ids, sig) in FACE_REGIONS.items():
+        tree = cKDTree(target[ids])
+        d, _ = tree.query(P, k=1)
+        out[name] = np.exp(-0.5 * (d / sig) ** 2).astype(np.float32)
+    lip = target[LIP_OUTER]
+    poly = Path(lip[:, [0, 2]])
+    inside = poly.contains_points(P[:, [0, 2]], radius=0.0)
+    tree = cKDTree(lip)
+    d, idx = tree.query(P, k=1)
+    depth_ok = np.abs(P[:, 1] - lip[idx, 1]) < 0.012
+    # feather: distance to the polygon edge (approx. by nearest landmark distance)
+    soft = np.clip(1 - np.maximum(d - 0.0008, 0) / 0.0012, 0, 1)
+    out["r_lips"] = np.where(depth_ok & (inside | (soft > 0)), np.where(inside, 1.0, soft), 0.0).astype(np.float32)
+    return out

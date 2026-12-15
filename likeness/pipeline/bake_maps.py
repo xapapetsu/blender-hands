@@ -22,7 +22,33 @@ bpy.ops.object.mode_set(mode="EDIT")
 bpy.ops.mesh.select_all(action="SELECT")
 bpy.ops.uv.select_all(action="SELECT")
 bpy.ops.uv.average_islands_scale()
-bpy.ops.uv.pack_islands(margin=0.004, rotate=True)
+bpy.ops.object.mode_set(mode="OBJECT")
+# texel density: on a full body the face would get ~1% of the texture. Scale the head's UV islands up
+# (production heads get their own texture set at 2-4x body density), then pack.
+import bmesh  # noqa: E402
+from bpy_extras import bmesh_utils  # noqa: E402
+_t = np.load(f"{W}/face3d_final.npy")
+_chin = float(_t[152, 2])
+_Z = np.array([v.co.z for v in head.data.vertices])
+_gain = float(os.environ.get("HEAD_UV_GAIN", "0") or 0) or (5.0 if _Z.min() < _chin - 0.5 else 1.0)
+if _gain != 1.0:
+    _bm = bmesh.new()
+    _bm.from_mesh(head.data)
+    _uv = _bm.loops.layers.uv.active
+    for isl in bmesh_utils.bmesh_linked_uv_islands(_bm, _uv):
+        zc = np.mean([f.calc_center_median().z for f in isl])
+        if zc > _chin - 0.04:
+            cu = np.mean([l[_uv].uv for f in isl for l in f.loops], axis=0)
+            for f in isl:
+                for l in f.loops:
+                    l[_uv].uv = cu + (np.array(l[_uv].uv) - cu) * _gain
+    _bm.to_mesh(head.data)
+    _bm.free()
+    print("head UV gain", _gain)
+bpy.ops.object.mode_set(mode="EDIT")
+bpy.ops.mesh.select_all(action="SELECT")
+bpy.ops.uv.select_all(action="SELECT")
+bpy.ops.uv.pack_islands(margin=0.003, rotate=True, scale=True)
 bpy.ops.object.mode_set(mode="OBJECT")
 
 sc = bpy.context.scene

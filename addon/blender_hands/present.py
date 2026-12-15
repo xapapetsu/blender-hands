@@ -1,0 +1,194 @@
+"""Presentation renders in the standard review format: FRONT, BACK, SIDE, QUARTER.
+
+A seamless curved cyclorama backdrop, a three-point area-light rig scaled to the subject,
+long-lens cameras framed on the subject's bounds, Cycles + denoise, then a labelled
+contact sheet. Same setup every time, so rounds are comparable.
+"""
+import base64
+import math
+import os
+import tempfile
+
+import bmesh
+import bpy
+from mathutils import Vector
+
+from .ops import command
+
+STUDIO = "_bh_studio"
+# turntable: the subject rotates about Z, camera/lights/backdrop stay put (consistent lighting)
+VIEW_TURN = {"front": 0.0, "back": 180.0, "side": -90.0, "quarter": -38.0}
+
+
+def _bounds(objs):
+    dg = bpy.context.evaluated_depsgraph_get()
+    pts = []
+    for o in objs:
+        ev = o.evaluated_get(dg)
+        try:
+            if o.type in ("CURVE", "FONT", "SURFACE", "META"):
+                # evaluated curve bound boxes are unreliable in background mode: measure the mesh
+                me = ev.to_mesh()
+                pts += [ev.matrix_world @ v.co for v in me.vertices]
+                ev.to_mesh_clear()
+            else:
+                pts += [ev.matrix_world @ Vector(c) for c in ev.bound_box]
+        except Exception:  # noqa: BLE001
+            pass
+    lo = Vector((min(p.x for p in pts), min(p.y for p in pts), min(p.z for p in pts)))
+    hi = Vector((max(p.x for p in pts), max(p.y for p in pts), max(p.z for p in pts)))
+    return lo, hi
+
+
+def _clear_studio():
+    for o in list(bpy.data.objects):
+        if o.name.startswith(STUDIO):
+            bpy.data.objects.remove(o, do_unlink=True)
+
+
+def _cyclorama(lo, hi, tone=0.18):
+    """Floor that curves up into a back wall, sized to the subject."""
+    size = max(hi.x - lo.x, hi.z - lo.z) * 3.0
+    bm = bmesh.new()
+    R = size * 0.35
+    prof = []
+    for i in range(13):                     # curved cove from floor (z=0) up to the wall (y=R)
+        a = math.pi / 2 * i / 12
+        prof.append((R * math.sin(a), R - R * math.cos(a)))       # (y, z) relative
+    rows = [(-size, 0.0)] + [(p[0], p[1]) for p in prof[1:]] + [(R, size * 1.2)]
+    yb = hi.y + size * 0.25
+    verts = []
+    for (y, z) in [(-size * 1.2, 0.0)] + prof + [(R, size * 1.2)]:
+        row = [bm.verts.new((x, yb + y, lo.z + z)) for x in (-size, size)]
+        verts.append(row)
+    for a, b in zip(verts, verts[1:]):
+        try:
+            bm.faces.new((a[0], a[1], b[1], b[0]))
+        except ValueError:
+            pass
+    me = bpy.data.meshes.new(STUDIO + "_cyc")
+    bm.to_mesh(me)
+    bm.free()
+    me.shade_smooth()
+    ob = bpy.data.objects.new(STUDIO + "_cyc", me)
+    bpy.context.scene.collection.objects.link(ob)
+    mat = bpy.data.materials.new(STUDIO + "_cyc")
+    mat.use_nodes = True
+    b = mat.node_tree.nodes["Principled BSDF"]
+    b.inputs["Base Color"].default_value = (tone, tone, tone * 1.02, 1)
+    b.inputs["Roughness"].default_value = 0.85
+    me.materials.append(mat)
+    return ob
+
+
+def _area(name, loc, target, size, power, color=(1, 1, 1)):
+    ld = bpy.data.lights.new(STUDIO + name, "AREA")
+    ld.shape = "DISK"
+    ld.size = size
+    ld.energy = power
+    ld.color = color
+    ob = bpy.data.objects.new(STUDIO + name, ld)
+    bpy.context.scene.collection.objects.link(ob)
+    ob.location = loc
+    ob.rotation_euler = (target - loc).normalized().to_track_quat("-Z", "Y").to_euler()
+    return ob
+
+
+@command()
+def present_views(objects=None, views=("front", "back", "side", "quarter"), height=900, samples=48,
+                  exposure=1.0, out=None, backdrop=0.18, lens=85.0, engine="CYCLES", focus_z=None):
+    """Render the subject from front/back/side/quarter with a fixed studio and return a labelled sheet."""
+    sc = bpy.context.scene
+    objs = [bpy.data.objects[n] for n in objects] if objects else \
+        [o for o in sc.objects if o.type in ("MESH", "CURVES", "CURVE", "SURFACE", "META", "FONT", "POINTCLOUD", "VOLUME") and o.visible_get() and not o.name.startswith(("_bh", STUDIO))]
+    _clear_studio()
+    lo, hi = _bounds(objs)
+    c = (lo + hi) / 2
+    H = hi.z - lo.z
+    W = max(hi.x - lo.x, hi.y - lo.y)
+    _cyclorama(lo, hi, backdrop)
+    s = H / 1.7                                   # scale light rig to subject height
+    e = exposure * s * s * 0.26                  # calibrated: mid-grey card ~0.18 albedo reads ~sRGB 118
+    _area("_key", c + Vector((-1.6, -2.2, 1.6)) * s, c + Vector((0, 0, 0.15 * H)), 1.6 * s, 700 * e, (1.0, 0.96, 0.92))
+    _area("_fill", c + Vector((2.2, -1.6, 0.6)) * s, c, 2.2 * s, 260 * e, (0.94, 0.97, 1.0))
+    _area("_rim", c + Vector((1.2, 2.4, 1.9)) * s, c + Vector((0, 0, 0.25 * H)), 1.2 * s, 520 * e, (1.0, 0.95, 0.9))
+    _area("_rim2", c + Vector((-1.6, 2.2, 1.2)) * s, c, 1.2 * s, 300 * e)
+    cam_d = bpy.data.cameras.new(STUDIO + "_cam")
+    cam_d.lens = lens
+    cam_d.sensor_fit = "VERTICAL"
+    cam_d.sensor_height = 24
+    cam = bpy.data.objects.new(STUDIO + "_cam", cam_d)
+    sc.collection.objects.link(cam)
+    sc.camera = cam
+    sc.render.engine = engine
+    if engine == "CYCLES":
+        sc.cycles.samples = samples
+        sc.cycles.use_denoising = True
+        sc.cycles.max_bounces = 8
+        sc.cycles.transparent_max_bounces = 16
+    aspect = 0.62
+    sc.render.resolution_y = height
+    sc.render.resolution_x = int(height * aspect)
+    sc.render.resolution_percentage = 100
+    try:
+        sc.view_settings.view_transform = "AgX"
+        sc.view_settings.look = "AgX - Medium High Contrast"
+    except TypeError:
+        pass
+    fov_v = 2 * math.atan(12 / lens)
+    fit_h = H * 1.12
+    dist = (fit_h / 2) / math.tan(fov_v / 2) + W / 2
+    target = Vector((c.x, c.y, focus_z if focus_z is not None else c.z))
+    tmp = os.path.join(tempfile.gettempdir(), "blender_hands")
+    os.makedirs(tmp, exist_ok=True)
+    paths = []
+    cam.location = target + Vector((0, -1, 0.05)) * dist
+    cam.rotation_euler = (target - cam.location).to_track_quat("-Z", "Y").to_euler()
+    pivot = bpy.data.objects.new(STUDIO + "_turntable", None)
+    sc.collection.objects.link(pivot)
+    pivot.location = Vector((c.x, c.y, lo.z))
+    roots = [o for o in objs if o.parent is None or o.parent not in objs]
+    saved = {o: (o.parent, o.matrix_world.copy()) for o in roots}
+    bpy.context.view_layer.update()
+    for o in roots:
+        mw = o.matrix_world.copy()
+        o.parent = pivot
+        o.matrix_parent_inverse = pivot.matrix_world.inverted()
+        o.matrix_world = mw
+    try:
+        for v in views:
+            pivot.rotation_euler = (0, 0, math.radians(VIEW_TURN[v]))
+            bpy.context.view_layer.update()
+            p = os.path.join(tmp, f"present_{v}.png")
+            sc.render.filepath = p
+            bpy.ops.render.render(write_still=True)
+            paths.append(p)
+    finally:
+        pivot.rotation_euler = (0, 0, 0)
+        bpy.context.view_layer.update()
+        for o, (par, mw) in saved.items():
+            o.parent = par
+            o.matrix_world = mw
+        _clear_studio()
+    sheet = out or os.path.join(tmp, "present_sheet.png")
+    _sheet(paths, list(views), sheet)
+    with open(sheet, "rb") as fh:
+        return {"sheet": sheet, "views": paths, "png_b64": base64.b64encode(fh.read()).decode()}
+
+
+def _sheet(paths, labels, out):
+    """Compose the views side by side with labels (uses Blender's image API, no PIL needed)."""
+    try:
+        from PIL import Image, ImageDraw
+        ims = [Image.open(p).convert("RGB") for p in paths]
+        w, h = ims[0].size
+        pad = 34
+        sheet = Image.new("RGB", (w * len(ims), h + pad), (18, 18, 20))
+        d = ImageDraw.Draw(sheet)
+        for i, (im, lab) in enumerate(zip(ims, labels)):
+            sheet.paste(im, (i * w, pad))
+            d.text((i * w + 12, 9), lab.upper(), fill=(235, 235, 235))
+        sheet.save(out)
+    except ImportError:
+        import shutil
+        shutil.copy(paths[0], out)

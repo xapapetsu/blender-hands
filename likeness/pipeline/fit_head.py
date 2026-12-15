@@ -28,7 +28,7 @@ for ob in list(bpy.data.objects):
     bpy.data.objects.remove(ob, do_unlink=True)
 
 # ---------------------------------------------------------------- import bust
-v, vt, faces, eyes = basemesh.bust(os.path.join(_env.ASSETS, "base.obj"))
+v, vt, faces, eyes = basemesh.bust(os.path.join(_env.ASSETS, "base.obj"), below_top=float(os.environ.get("BODY_CUT", "0.34")))
 bm = bmesh.new()
 uvl = bm.loops.layers.uv.new("UVMap")
 used = sorted({i for f in faces for i in f[0]})
