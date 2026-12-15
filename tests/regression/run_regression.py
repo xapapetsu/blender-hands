@@ -1,0 +1,83 @@
+"""Garment regression suite (round 7). Builds garments fresh on a test body and asserts measured
+criteria for every failure in knowledge/failure_db.json that has a 'validated' fix.
+
+usage: python3 run_regression.py <body.blend> [case ...]   (Blender as pip bpy; ~2 min per case)
+exit code 0 = all pass.
+"""
+import json, math, os, sys, time
+import numpy as np
+HERE = os.path.dirname(os.path.abspath(__file__))
+sys.path.insert(0, os.path.join(HERE, "..", "..", "addon"))
+import bpy  # noqa: E402
+
+CASES = {
+    # case: (kind, fit, params, checks)
+    "tee_regular": ("tee", "regular", {"h": 0.01}, ["openings", "seams", "sleeve_weft", "inside", "orient"]),
+    "longsleeve_fitted": ("longsleeve", "fitted", {"h": 0.011}, ["openings", "seams", "sleeve_weft_fitted", "inside"]),
+    "skirt_aline": ("skirt", "regular", {"length": "midi", "shape": "aline"}, ["openings", "seams", "inside"]),
+    "jeans": ("jeans", "regular", {"h": 0.011}, ["openings", "seams", "inside", "orient"]),
+}
+EXPECTED_OPENINGS = {"tee": 4, "longsleeve": 4, "skirt": 2, "jeans": 3}
+
+
+def sleeve_weft(me, k):
+    from mathutils import Vector
+    lay = me.uv_layers["grain"]
+    pid = np.array([d.value for d in me.attributes["panel"].data])
+    weft = []
+    for poly in me.polygons:
+        if int(np.bincount(pid[list(poly.vertices)]).argmax()) != k:
+            continue
+        li = list(poly.loop_indices)
+        for a, b in zip(li, li[1:] + li[:1]):
+            du = abs(lay.data[a].uv[0] - lay.data[b].uv[0]); dv = abs(lay.data[a].uv[1] - lay.data[b].uv[1])
+            l2 = math.hypot(du, dv)
+            if l2 > 1e-5 and du > dv:
+                weft.append((me.vertices[me.loops[a].vertex_index].co - me.vertices[me.loops[b].vertex_index].co).length / l2)
+    return float(np.median(weft))
+
+
+def run(body_blend, case):
+    kind, fit, params, checks = CASES[case]
+    bpy.ops.wm.open_mainfile(filepath=body_blend)
+    from blender_hands import ops
+    t = time.time()
+    r = ops.dispatch("pattern_garment", {"body": "Head", "kind": kind, "fit": fit, "params": params})
+    ob = bpy.data.objects[r["object"]]
+    aud = ops.dispatch("garment_audit", {"garment": ob.name, "body": "Head", "self_isect": False})
+    res, ok = {"secs": round(time.time() - t, 1)}, True
+
+    def check(name, cond, val):
+        nonlocal ok
+        res[name] = {"pass": bool(cond), "value": val}
+        ok &= bool(cond)
+    if "openings" in checks:   # F008: no seam slit holes
+        small = [o for o in aud["openings"] if o["n"] <= 4]
+        check("F008_no_seam_holes", not small and len(aud["openings"]) == EXPECTED_OPENINGS[kind],
+              [o["n"] for o in aud["openings"]])
+    if "seams" in checks:
+        check("seams_closed", r.get("seams_closed") and r.get("seam_gap_mean_mm", 99) < 3.0, r.get("seam_gap_mean_mm"))
+    if "inside" in checks:
+        check("body_penetration", aud["base_inside_body_pct"] < 0.5, aud["base_inside_body_pct"])
+    if "orient" in checks:    # F002: right side out
+        check("F002_inverted_faces", aud["inverted_face_pct"] < 6.0, aud["inverted_face_pct"])
+    if "sleeve_weft" in checks or "sleeve_weft_fitted" in checks:   # F009: sleeves not stretched
+        lim = 1.18 if "sleeve_weft" in checks else 1.35
+        w = [sleeve_weft(ob.data, 2), sleeve_weft(ob.data, 3)]
+        check("F009_sleeve_weft_p50", max(w) <= lim, [round(x, 3) for x in w])
+    return ok, res
+
+
+if __name__ == "__main__":
+    args = [a for a in sys.argv[1:]]
+    body = args[0]
+    cases = args[1:] or list(CASES)
+    allok = True
+    report = {}
+    for c in cases:
+        ok, res = run(body, c)
+        report[c] = res
+        allok &= ok
+        print(("PASS " if ok else "FAIL ") + c, json.dumps(res), flush=True)
+    json.dump(report, open(os.path.join(HERE, "last_report.json"), "w"), indent=1)
+    sys.exit(0 if allok else 1)

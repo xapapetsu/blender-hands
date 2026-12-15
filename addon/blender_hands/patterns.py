@@ -430,7 +430,37 @@ TOP_EASE = {"fitted": (0.04, 0.032, 0.02, 0.11), "regular": (0.10, 0.025, 0.05, 
 
 def draft_top(B, fit="regular", length="hip", sleeve="short", neck="crew", g=None, split_neck=False,
               p_front_adj=-0.004, opts=None):
-    """Bodice front/back + sleeve blocks for knit tops (tee, long-sleeve, sweatshirt)."""
+    """Armhole depth is solved so the A-pose cap height hits CAP_TARGET[fit] (the sleeve width is
+    fixed by the arm, F009): too small an armhole gives a zero cap that stretches over the deltoid,
+    too deep an armhole gives a tall cap that puffs and hikes the sleeve (sweeps 1-5)."""
+    o = dict(opts or {})
+    if "armhole_drop" not in o and "cap_height" not in o and not o.get("_inner"):
+        tgt = o.get("cap_target", CAP_TARGET[fit]) * (B.m["height"] / 1.65)
+        g = g or _measures(B)
+        lo_, hi_ = -0.01, 0.14
+        best = None
+        for _ in range(14):
+            mid = 0.5 * (lo_ + hi_)
+            pn, inf = draft_top(B, fit, length, sleeve, neck, g, split_neck, p_front_adj,
+                                dict(o, armhole_drop=mid, _inner=True))
+            best = (pn, inf)
+            if inf["cap_height"] < tgt:
+                lo_ = mid
+            else:
+                hi_ = mid
+        best[1]["armhole_drop"] = mid
+        return best
+    return _draft_top(B, fit, length, sleeve, neck, g, split_neck, p_front_adj, o)
+
+
+# A-pose cap heights (x height/1.65), from the round-7 cap sweep (s7): 0.05 balances the deltoid
+# (upper-sleeve warp strain ~1.1) against armhole depth (sleeve hike, crease share, underarm strain)
+CAP_TARGET = {"fitted": 0.055, "regular": 0.05, "relaxed": 0.045, "oversized": 0.03}
+
+
+def _draft_top(B, fit="regular", length="hip", sleeve="short", neck="crew", g=None, split_neck=False,
+               p_front_adj=-0.004, opts=None):
+    """Bodice front/back + sleeve blocks (single pass, explicit armhole drop)."""
     m = B.m
     g = g or _measures(B)
     s = g["s"]
@@ -528,7 +558,7 @@ def draft_top(B, fit="regular", length="hip", sleeve="short", neck="crew", g=Non
     # cap height for the *simulation pose*: with arms raised ~45 deg (A-pose) the deltoid needs far less
     # cap than a hanging arm; a tall cap stands up as a puff. Lower cap -> wider sleeve (action sleeve).
     min_cap = {"fitted": 0.06, "regular": 0.042, "relaxed": 0.035, "oversized": 0.028}[fit] * s
-    max_cap = min_cap * 1.12
+    max_cap = o.get("max_cap", 0.25)     # width comes from the arm; armhole depth is solved for the cap
     if "cap_height" in o:                 # experiment / spec override: exact cap height, width solved
         min_cap = max_cap = o["cap_height"] * s
     sw2_body = sw2
@@ -566,7 +596,7 @@ def draft_top(B, fit="regular", length="hip", sleeve="short", neck="crew", g=Non
     info = {"hem_z": hem_z, "top_z": top_z, "L": Lb, "L_front": L_front, "L_back": L_back, "half_width": hw, "sleeve_len": L_sl,
             "cap_height": 0.5 * (lo + hi), "armhole": arm_len, "fit": fit,
             "sleeve_bicep": 2 * sw2, "sleeve_hem": 2 * float(np.abs(half[0][1][:, 0]).max()),
-            "cap_len": 2 * polylen(half[2][1]), "shoulder_x": sw}
+            "cap_len": 2 * polylen(half[2][1]), "shoulder_x": sw, "_arm_girth": AG}
     return [front, back] + sleeves, info
 
 
@@ -615,7 +645,8 @@ def arrange_top(B, panels, info, gap=0.03):
         rad = np.array(a["radius"])
         side = 1 if key == "L" else -1
 
-        def sleeve_map(V, C=C, arc=arc, rad=rad, side=side, ch=info["cap_height"], panel=panel):
+        def sleeve_map(V, C=C, arc=arc, rad=rad, side=side, ch=info["cap_height"], panel=panel,
+                       AGa=info["_arm_girth"]):
             Lsl = V[:, 1].max()
             hem_w = float(np.abs(panel.seg("hem")[:, 0]).max())
             top_w = float(np.abs(panel.seg("cap_R")[:, 0]).max())
@@ -643,7 +674,11 @@ def arrange_top(B, panels, info, gap=0.03):
                 # closed tube from the start: the row's half-width maps to +-pi (a too-large
                 # arrangement radius would leave the underarm seam open by ~2r)
                 hw_row = np.interp(V[i, 1], [0.0, Lsl - ch], [hem_w, top_w]) if V[i, 1] < Lsl - ch else top_w
-                Rp = max(hw_row / math.pi, r + gap * 0.5)
+                # true circumference: the tube is laid at exactly the pattern width (old code used the
+                # p90 'radius' + gap and started sleeves ~40 % stretched, which jersey never recovered
+                # from - F010); only if the pattern is smaller than the arm is it opened to clear it
+                r_true = float(np.interp(max(ti, 0.0), AGa[:, 0], AGa[:, 1])) / (2 * math.pi)
+                Rp = max(hw_row / math.pi, r_true + 0.004)
                 th = math.pi * V[i, 0] / max(hw_row, 1e-6)
                 out[i] = c + Rp * (math.cos(th) * up + math.sin(th) * sd)
             return out

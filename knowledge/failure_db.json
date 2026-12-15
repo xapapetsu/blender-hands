@@ -151,8 +151,26 @@
   ],
   "fix": "arm_girth_profile() true hull girths; sleeve width = max girth over the first 12 cm + ease + 2pi*4.5mm; hem from girth at the hem position; never narrow a sleeve below the arm to fit a cap",
   "prevention": "directional strain check in sleeve bench: sleeve weft p50 must be <= 1.08",
-  "validation": "pending sweep2",
+  "validation": "sweep3/5: tee regular sleeve weft p50 1.40 -> 1.00",
   "confidence": "root cause confirmed by measurement (directional strain, girth profile); fix pending verification",
-  "status": "fix implemented, verifying"
+  "status": "validated (with F010)"
+ },
+ {
+  "id": "F010",
+  "symptom": "sleeves (esp. long/fitted) uniformly stretched 30-55 % around after simulation; long sleeve looks like a stiff inflated tube",
+  "categories": [
+   "all set-in sleeves",
+   "any tube panel"
+  ],
+  "root_cause": "sleeve arrangement cylinder radius = max(width/pi, p90 arm 'radius' + gap/2): p90 radius overestimates the arm and +1.5 cm gap, so the tube started up to 40 % stretched; jersey (tension 12) never recovers within the sim because the stretched tube rests on the arm/self-collisions",
+  "repro": "longsleeve fitted, weft p50 1.31-1.56 along the whole sleeve (r7/weftprofile.py)",
+  "failed_fixes": [
+   "front scoop 0-3.6 cm (no effect on weft)"
+  ],
+  "fix": "lay tubes at exactly the pattern circumference; open only where the pattern is smaller than the true arm girth (+4 mm)",
+  "prevention": "rule: initial placement must be neither compressed nor stretched (rest length); check weft p50 ~1.0",
+  "validation": "longsleeve fitted weft p50 1.32 -> 1.00 (whole length), hem gap 13.7 -> 1.9 mm, ellipse 1.69 -> 1.08; tee 1.14 -> 1.00",
+  "confidence": "confirmed (A/B)",
+  "status": "validated on tee + longsleeve"
  }
 ]
