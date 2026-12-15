@@ -1,24 +1,779 @@
 [
- ["add_object", {"primitive":"cylinder","name":"Mug","size":0.8,"depth":2,"segments":16}],
- ["select", {"method":"normal","direction":[0,0,1],"max_angle":10}],
- ["inset", {"thickness":0.1}],
- ["extrude", {"distance":-1.8}],
- ["look", {"views":["front"]}],
- ["pick", {"view":"front","x":225,"y":220,"elem":"edge"}],
- ["loop_cut", {"cuts":2}],
- ["look", {"views":["right"]}],
- ["pick", {"view":"right","x":205,"y":135,"elem":"face"}],
- ["pick", {"view":"right","x":205,"y":308,"elem":"face","mode":"add"}],
- ["extrude", {"vector":[0.45,0,0]}],
- ["extrude", {"vector":[0.25,0,0]}],
- ["edit", {"action":"delete","what":"only_faces"}],
- ["select", {"method":"boundary","center":[1.5,0,0],"radius":1.2}],
- ["edit", {"action":"bridge","cuts":3}],
- ["select", {"method":"side","axis":"x","op":">","value":1.3,"elem":"vert"}],
- ["transform", {"translate":[0.2,0,0],"proportional_radius":0.6}],
- ["mesh_report", {}],
- ["modifier", {"action":"add","type":"SUBSURF","settings":{"levels":2}}],
- ["object_op", {"action":"look","color":[0.85,0.45,0.3],"smooth":true}],
- ["select", {"method":"none"}],
- ["look", {"views":["front","persp"]}]
+ [
+  "lathe",
+  {
+   "name": "Mug",
+   "segments": 72,
+   "profile_resolution": 4,
+   "smooth_angle": 75,
+   "profile": [
+    [
+     0.0,
+     0.0035
+    ],
+    [
+     0.026,
+     0.003
+    ],
+    [
+     0.031,
+     0.0006
+    ],
+    [
+     0.0345,
+     0.0
+    ],
+    [
+     0.0378,
+     0.0012
+    ],
+    [
+     0.0395,
+     0.006
+    ],
+    [
+     0.0405,
+     0.02
+    ],
+    [
+     0.0412,
+     0.05
+    ],
+    [
+     0.0416,
+     0.084
+    ],
+    [
+     0.0414,
+     0.0915
+    ],
+    [
+     0.0402,
+     0.0952
+    ],
+    [
+     0.0386,
+     0.0946
+    ],
+    [
+     0.0377,
+     0.0905
+    ],
+    [
+     0.0372,
+     0.06
+    ],
+    [
+     0.0366,
+     0.02
+    ],
+    [
+     0.0335,
+     0.0095
+    ],
+    [
+     0.024,
+     0.0079
+    ],
+    [
+     0.0,
+     0.0077
+    ]
+   ]
+  }
+ ],
+ [
+  "modifier",
+  {
+   "action": "add",
+   "type": "SUBSURF",
+   "object": "Mug",
+   "settings": {
+    "levels": 1,
+    "render_levels": 2
+   }
+  }
+ ],
+ [
+  "sweep",
+  {
+   "name": "Handle",
+   "sides": 20,
+   "resolution": 8,
+   "radius_xy": [
+    0.0062,
+    0.004
+   ],
+   "taper": [
+    1.0,
+    0.92
+   ],
+   "path": [
+    [
+     0.0385,
+     0,
+     0.079
+    ],
+    [
+     0.052,
+     0,
+     0.0835
+    ],
+    [
+     0.0645,
+     0,
+     0.0745
+    ],
+    [
+     0.0688,
+     0,
+     0.056
+    ],
+    [
+     0.0655,
+     0,
+     0.037
+    ],
+    [
+     0.054,
+     0,
+     0.0265
+    ],
+    [
+     0.0385,
+     0,
+     0.0255
+    ]
+   ]
+  }
+ ],
+ [
+  "modifier",
+  {
+   "action": "add",
+   "type": "SUBSURF",
+   "object": "Handle",
+   "settings": {
+    "levels": 1,
+    "render_levels": 2
+   }
+  }
+ ],
+ [
+  "node_tree",
+  {
+   "action": "build",
+   "target": "material:Glaze",
+   "clear": true,
+   "nodes": {
+    "out": {
+     "type": "ShaderNodeOutputMaterial",
+     "location": [
+      700,
+      0
+     ]
+    },
+    "bsdf": {
+     "type": "ShaderNodeBsdfPrincipled",
+     "location": [
+      400,
+      0
+     ],
+     "inputs": {
+      "Roughness": 0.07,
+      "Coat Weight": 0.2,
+      "Coat Roughness": 0.03,
+      "Specular IOR Level": 0.55
+     }
+    },
+    "coord": {
+     "type": "ShaderNodeTexCoord",
+     "location": [
+      -900,
+      0
+     ]
+    },
+    "pool": {
+     "type": "ShaderNodeTexNoise",
+     "location": [
+      -650,
+      150
+     ],
+     "inputs": {
+      "Scale": 5.0,
+      "Detail": 3.0,
+      "Roughness": 0.5
+     }
+    },
+    "ramp": {
+     "type": "ShaderNodeValToRGB",
+     "location": [
+      -400,
+      150
+     ]
+    },
+    "speck": {
+     "type": "ShaderNodeTexNoise",
+     "location": [
+      -650,
+      -200
+     ],
+     "inputs": {
+      "Scale": 900.0,
+      "Detail": 2.0
+     }
+    },
+    "bump": {
+     "type": "ShaderNodeBump",
+     "location": [
+      150,
+      -250
+     ],
+     "inputs": {
+      "Strength": 0.015,
+      "Distance": 0.0002
+     }
+    }
+   },
+   "links": [
+    [
+     "coord:Object",
+     "pool:Vector"
+    ],
+    [
+     "pool:Fac",
+     "ramp:Fac"
+    ],
+    [
+     "ramp:Color",
+     "bsdf:Base Color"
+    ],
+    [
+     "coord:Object",
+     "speck:Vector"
+    ],
+    [
+     "speck:Fac",
+     "bump:Height"
+    ],
+    [
+     "bump:Normal",
+     "bsdf:Normal"
+    ],
+    [
+     "bsdf:BSDF",
+     "out:Surface"
+    ]
+   ]
+  }
+ ],
+ [
+  "rna",
+  {
+   "action": "set",
+   "path": "materials[\"Glaze\"].node_tree.nodes[\"ramp\"].color_ramp.elements[0].color",
+   "value": [
+    0.006,
+    0.022,
+    0.075,
+    1
+   ]
+  }
+ ],
+ [
+  "rna",
+  {
+   "action": "set",
+   "path": "materials[\"Glaze\"].node_tree.nodes[\"ramp\"].color_ramp.elements[1].color",
+   "value": [
+    0.02,
+    0.07,
+    0.16,
+    1
+   ]
+  }
+ ],
+ [
+  "rna",
+  {
+   "action": "set",
+   "path": "materials[\"Glaze\"].node_tree.nodes[\"ramp\"].color_ramp.elements[0].position",
+   "value": 0.35
+  }
+ ],
+ [
+  "rna",
+  {
+   "action": "set",
+   "path": "materials[\"Glaze\"].node_tree.nodes[\"ramp\"].color_ramp.elements[1].position",
+   "value": 0.7
+  }
+ ],
+ [
+  "node_tree",
+  {
+   "action": "build",
+   "target": "material:Clay",
+   "clear": true,
+   "nodes": {
+    "out": {
+     "type": "ShaderNodeOutputMaterial",
+     "location": [
+      600,
+      0
+     ]
+    },
+    "bsdf": {
+     "type": "ShaderNodeBsdfPrincipled",
+     "location": [
+      300,
+      0
+     ],
+     "inputs": {
+      "Base Color": [
+       0.62,
+       0.52,
+       0.42,
+       1
+      ],
+      "Roughness": 0.78
+     }
+    },
+    "grain": {
+     "type": "ShaderNodeTexNoise",
+     "location": [
+      -200,
+      -200
+     ],
+     "inputs": {
+      "Scale": 600.0,
+      "Detail": 4.0
+     }
+    },
+    "bump": {
+     "type": "ShaderNodeBump",
+     "location": [
+      100,
+      -200
+     ],
+     "inputs": {
+      "Strength": 0.25,
+      "Distance": 0.0003
+     }
+    }
+   },
+   "links": [
+    [
+     "grain:Fac",
+     "bump:Height"
+    ],
+    [
+     "bump:Normal",
+     "bsdf:Normal"
+    ],
+    [
+     "bsdf:BSDF",
+     "out:Surface"
+    ]
+   ]
+  }
+ ],
+ [
+  "assign_material",
+  {
+   "object": "Mug",
+   "material": "Glaze"
+  }
+ ],
+ [
+  "assign_material",
+  {
+   "object": "Handle",
+   "material": "Glaze"
+  }
+ ],
+ [
+  "object_op",
+  {
+   "action": "set_active",
+   "object": "Mug"
+  }
+ ],
+ [
+  "select",
+  {
+   "method": "side",
+   "axis": "z",
+   "op": "<",
+   "value": 0.0042,
+   "elem": "face"
+  }
+ ],
+ [
+  "select",
+  {
+   "method": "sphere",
+   "center": [
+    0,
+    0,
+    0.008
+   ],
+   "radius": 0.03,
+   "elem": "face",
+   "mode": "subtract"
+  }
+ ],
+ [
+  "assign_material",
+  {
+   "object": "Mug",
+   "material": "Clay",
+   "selected_only": true
+  }
+ ],
+ [
+  "select",
+  {
+   "method": "none"
+  }
+ ],
+ [
+  "add_object",
+  {
+   "primitive": "plane",
+   "name": "Table",
+   "size": 4.0
+  }
+ ],
+ [
+  "node_tree",
+  {
+   "action": "build",
+   "target": "material:Table",
+   "clear": true,
+   "nodes": {
+    "out": {
+     "type": "ShaderNodeOutputMaterial",
+     "location": [
+      600,
+      0
+     ]
+    },
+    "bsdf": {
+     "type": "ShaderNodeBsdfPrincipled",
+     "location": [
+      300,
+      0
+     ],
+     "inputs": {
+      "Roughness": 0.62
+     }
+    },
+    "tc": {
+     "type": "ShaderNodeTexCoord",
+     "location": [
+      -700,
+      0
+     ]
+    },
+    "mott": {
+     "type": "ShaderNodeTexNoise",
+     "location": [
+      -450,
+      120
+     ],
+     "inputs": {
+      "Scale": 9.0,
+      "Detail": 5.0,
+      "Roughness": 0.55
+     }
+    },
+    "ramp": {
+     "type": "ShaderNodeValToRGB",
+     "location": [
+      -150,
+      120
+     ]
+    },
+    "fine": {
+     "type": "ShaderNodeTexNoise",
+     "location": [
+      -450,
+      -200
+     ],
+     "inputs": {
+      "Scale": 220.0,
+      "Detail": 3.0
+     }
+    },
+    "bump": {
+     "type": "ShaderNodeBump",
+     "location": [
+      50,
+      -200
+     ],
+     "inputs": {
+      "Strength": 0.08,
+      "Distance": 0.0005
+     }
+    }
+   },
+   "links": [
+    [
+     "tc:Object",
+     "mott:Vector"
+    ],
+    [
+     "mott:Fac",
+     "ramp:Fac"
+    ],
+    [
+     "ramp:Color",
+     "bsdf:Base Color"
+    ],
+    [
+     "tc:Object",
+     "fine:Vector"
+    ],
+    [
+     "fine:Fac",
+     "bump:Height"
+    ],
+    [
+     "bump:Normal",
+     "bsdf:Normal"
+    ],
+    [
+     "bsdf:BSDF",
+     "out:Surface"
+    ]
+   ]
+  }
+ ],
+ [
+  "rna",
+  {
+   "action": "set",
+   "path": "materials[\"Table\"].node_tree.nodes[\"ramp\"].color_ramp.elements[0].color",
+   "value": [
+    0.16,
+    0.15,
+    0.14,
+    1
+   ]
+  }
+ ],
+ [
+  "rna",
+  {
+   "action": "set",
+   "path": "materials[\"Table\"].node_tree.nodes[\"ramp\"].color_ramp.elements[1].color",
+   "value": [
+    0.24,
+    0.225,
+    0.21,
+    1
+   ]
+  }
+ ],
+ [
+  "assign_material",
+  {
+   "object": "Table",
+   "material": "Table"
+  }
+ ],
+ [
+  "node_tree",
+  {
+   "action": "build",
+   "target": "world",
+   "nodes": {
+    "Background": {
+     "type": "ShaderNodeBackground",
+     "inputs": {
+      "Color": [
+       0.045,
+       0.04,
+       0.038,
+       1
+      ],
+      "Strength": 1.0
+     }
+    }
+   }
+  }
+ ],
+ [
+  "ops_call",
+  {
+   "op": "object.light_add",
+   "props": {
+    "type": "AREA",
+    "location": [
+     -0.25,
+     -0.25,
+     0.35
+    ],
+    "rotation": [
+     0.867,
+     0,
+     -0.805
+    ]
+   }
+  }
+ ],
+ [
+  "rna",
+  {
+   "action": "set",
+   "path": "objects[\"Area\"].data.energy",
+   "value": 4.38
+  }
+ ],
+ [
+  "rna",
+  {
+   "action": "set",
+   "path": "objects[\"Area\"].data.size",
+   "value": 0.28
+  }
+ ],
+ [
+  "ops_call",
+  {
+   "op": "object.light_add",
+   "props": {
+    "type": "AREA",
+    "location": [
+     0.2,
+     0.35,
+     0.25
+    ],
+    "rotation": [
+     1.094,
+     0,
+     2.644
+    ]
+   }
+  }
+ ],
+ [
+  "rna",
+  {
+   "action": "set",
+   "path": "objects[\"Area.001\"].data.energy",
+   "value": 2.81
+  }
+ ],
+ [
+  "rna",
+  {
+   "action": "set",
+   "path": "objects[\"Area.001\"].data.size",
+   "value": 0.18
+  }
+ ],
+ [
+  "ops_call",
+  {
+   "op": "object.light_add",
+   "props": {
+    "type": "AREA",
+    "location": [
+     0.35,
+     -0.12,
+     0.12
+    ],
+    "rotation": [
+     1.365,
+     0,
+     1.232
+    ]
+   }
+  }
+ ],
+ [
+  "rna",
+  {
+   "action": "set",
+   "path": "objects[\"Area.002\"].data.energy",
+   "value": 1.25
+  }
+ ],
+ [
+  "rna",
+  {
+   "action": "set",
+   "path": "objects[\"Area.002\"].data.size",
+   "value": 0.5
+  }
+ ],
+ [
+  "ops_call",
+  {
+   "op": "object.camera_add",
+   "props": {
+    "location": [
+     0.22,
+     -0.3,
+     0.17
+    ],
+    "rotation": [
+     1.241,
+     0,
+     0.611
+    ]
+   }
+  }
+ ],
+ [
+  "rna",
+  {
+   "action": "set",
+   "path": "objects[\"Camera\"].data.lens",
+   "value": 62.0
+  }
+ ],
+ [
+  "rna",
+  {
+   "action": "set",
+   "path": "scene.camera",
+   "value": "objects:Camera"
+  }
+ ],
+ [
+  "rna",
+  {
+   "action": "set",
+   "path": "scene.cycles.use_denoising",
+   "value": true
+  }
+ ],
+ [
+  "look",
+  {
+   "views": [
+    "front",
+    "persp"
+   ],
+   "size": 384
+  }
+ ],
+ [
+  "render_image",
+  {
+   "engine": "CYCLES",
+   "samples": 96,
+   "width": 900,
+   "height": 900
+  }
+ ],
+ [
+  "save",
+  {
+   "path": "/tmp/mug_test.blend"
+  }
+ ]
 ]

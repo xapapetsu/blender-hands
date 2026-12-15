@@ -248,3 +248,22 @@ def select_sharp_edges(angle=30.0, object=None):
     out = _summary(obj, bm)
     _commit(obj, bm)
     return out
+
+
+@command(mutates=True)
+def assign_material(material, object=None, selected_only=False):
+    """Give the object (or only its selected faces) a material, adding a slot if needed."""
+    obj = _obj(object)
+    mat = bpy.data.materials.get(material) or bpy.data.materials.new(material)
+    slots = [s.material for s in obj.material_slots]
+    if mat not in slots:
+        obj.data.materials.append(mat)
+    idx = [s.material for s in obj.material_slots].index(mat)
+    bm = _bm(obj)
+    n = 0
+    for f in bm.faces:
+        if not selected_only or f.select:
+            f.material_index = idx
+            n += 1
+    _commit(obj, bm)
+    return {"object": obj.name, "material": mat.name, "slot": idx, "faces": n}

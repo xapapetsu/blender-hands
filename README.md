@@ -47,14 +47,21 @@ Design choices:
    {"mcpServers": {"blender-hands": {"command": "python", "args": ["/path/to/mcp_server/blender_hands_mcp.py"]}}}
    ```
 
-## Example session (tested: `tests/mug_steps.json` builds a mug)
+## Example session (`tests/mug_steps.json` builds the mug in `tests/mug_result.png`)
+
+Every step is a real MCP tool call:
 
 ```
-add_object(cylinder) → select(normal up) → inset(0.1) → extrude(-1.8)      # hollow body
-look(front) → pick(front, 225, 220, elem=edge) → loop_cut(cuts=2)           # bands for the handle
-look(right) → pick 2 faces → extrude ×2 → delete caps → select(boundary) → bridge(cuts=3)
-select(side x>1.3) → transform(+x, proportional_radius=0.6)                 # arc the handle
-modifier(add SUBSURF) → object_op(look, color, smooth) → look(persp)
+lathe(profile=[[r, z], ...])            # body: foot ring, 3.5 mm wall, rounded rim, inner floor
+modifier(add SUBSURF)
+sweep(path=C-curve, radius_xy=[6.2, 4] mm, taper)          # oval-section handle
+node_tree(build material:Glaze)         # cobalt glaze: noise-pooled colour, clear coat, micro bump
+node_tree(build material:Clay)          # unglazed foot ring
+select(side z<4 mm) - select(sphere)    -> assign_material(Clay, selected_only)
+add_object(plane) + node_tree(material:Table)
+ops_call(object.light_add x3) + rna(set energy/size)      # key, rim, fill
+ops_call(object.camera_add) + rna(set scene.camera)
+render_image(CYCLES, 96 samples, denoised)
 ```
 
 Run any step list without an MCP client: `python tests/drive.py /tmp/out @tests/mug_steps.json`

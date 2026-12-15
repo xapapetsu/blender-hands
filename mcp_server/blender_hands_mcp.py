@@ -454,6 +454,33 @@ def build_head_from_reference(sheet_path: str, config_path: str, project_dir: st
         return [Image(data=fh.read(), format="png"), log]
 
 
+# ------------------------------------------------------------------ form tools
+@mcp.tool()
+def lathe(profile: list[list[float]], segments: int = 48, name: str = "Lathe", location: list[float] = [0, 0, 0],
+          closed: bool = False, smooth_angle: float = 40.0, profile_resolution: int = 1):
+    """Revolve a side profile [[radius, z], ...] around Z (mugs, bottles, lamps, wheels, columns).
+    Points with radius 0 become poles. profile_resolution > 1 rounds the profile through the points.
+    Writes clean quads and cylindrical UVs."""
+    return _txt(_call("lathe", profile=profile, segments=segments, name=name, location=location,
+                      closed=closed, smooth_angle=smooth_angle, profile_resolution=profile_resolution))
+
+
+@mcp.tool()
+def sweep(path: list[list[float]], radius: float = 0.01, radius_xy: Optional[list[float]] = None,
+          profile: Optional[list[list[float]]] = None, sides: int = 16, name: str = "Sweep", closed: bool = False,
+          resolution: int = 6, taper: Optional[list[float]] = None, twist_deg: float = 0.0, caps: bool = True):
+    """Sweep a cross-section along a 3D path (handles, pipes, cables, straps, horns, frames).
+    radius_xy=[w, h]: w sideways, h along the bend. taper=[start, end] scale. Writes tube UVs."""
+    return _txt(_call("sweep", path=path, radius=radius, radius_xy=radius_xy, profile=profile, sides=sides,
+                      name=name, closed=closed, resolution=resolution, taper=taper, twist_deg=twist_deg, caps=caps))
+
+
+@mcp.tool()
+def assign_material(material: str, object: Optional[str] = None, selected_only: bool = False):
+    """Assign a material (created if missing; build it with node_tree) to an object or its selected faces."""
+    return _txt(_call("assign_material", material=material, object=object, selected_only=selected_only))
+
+
 # ------------------------------------------------------------------ full Blender access
 @mcp.tool()
 def blender_info():
