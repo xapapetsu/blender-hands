@@ -20,6 +20,7 @@ from mathutils import Vector
 from mathutils.bvhtree import BVHTree
 
 from .ops import _obj, command
+from . import construction as CN
 
 FIT = {  # ease offsets (metres, along normals) by fit class
     "compression": 0.0008, "fitted": 0.0025, "regular": 0.012, "relaxed": 0.02, "oversized": 0.032,
@@ -306,7 +307,7 @@ def garment_field(kind, P, N, m, p):
                 c = np.array([cx + (sh[0] - cx) * 0.55, sh[1], sh[2] + 0.02])
                 straps.append(0.022 * H - np.abs(x - (c[0] - cx)) - np.clip(z - m["bust"], 0, None) * 0.0)
             strap = np.maximum.reduce(straps)
-            strap = np.where((z > m["bust"]) & (z < m["neck"] - 0.005), strap, -BIG)
+            strap = np.where((z > m["underbust"]) & (z < m["neck"] - 0.005), strap, -BIG)
             f = np.maximum(f, np.minimum(strap, no_arms()))
     elif kind == "socks":
         f = np.minimum(below(m["ankle"] + p.get("height", 0.07) * H), no_arms())
@@ -319,15 +320,15 @@ def garment_field(kind, P, N, m, p):
 
 
 KIND_DEFAULTS = {
-    "tshirt": {"fit": "regular", "thickness": 0.0012, "fabric": "jersey", "path": "drape", "pin": "shoulders"},
-    "tee_fitted": {"fit": "fitted", "thickness": 0.0010, "fabric": "jersey", "path": "fitted"},
-    "longsleeve": {"fit": "fitted", "thickness": 0.0010, "fabric": "jersey", "path": "fitted"},
+    "tshirt": {"fit": "regular", "thickness": 0.0008, "fabric": "jersey", "path": "drape", "pin": "shoulders"},
+    "tee_fitted": {"fit": "fitted", "thickness": 0.0008, "fabric": "jersey", "path": "fitted"},
+    "longsleeve": {"fit": "fitted", "thickness": 0.0008, "fabric": "jersey", "path": "fitted"},
     "tank": {"fit": "fitted", "thickness": 0.0010, "fabric": "rib", "path": "fitted"},
-    "leggings": {"fit": "compression", "thickness": 0.0007, "fabric": "spandex", "path": "fitted", "features": {"waistband": 0.055}},
+    "leggings": {"fit": "compression", "thickness": 0.0006, "fabric": "spandex", "path": "fitted", "features": {"waistband": 0.055}},
     "tights": {"fit": "compression", "thickness": 0.0003, "fabric": "sheer", "path": "fitted"},
-    "jeans_skinny": {"fit": "fitted", "thickness": 0.0013, "fabric": "denim", "path": "fitted", "features": {"waistband": 0.038, "fly": True, "back_pockets": True}},
-    "pants_fitted": {"fit": "fitted", "thickness": 0.0010, "fabric": "twill", "path": "fitted", "features": {"waistband": 0.038, "fly": True, "back_pockets": True}},
-    "shorts": {"fit": "fitted", "thickness": 0.0012, "fabric": "denim", "path": "fitted", "features": {"waistband": 0.038, "fly": True, "back_pockets": True}},
+    "jeans_skinny": {"fit": "fitted", "thickness": 0.0011, "fabric": "denim", "path": "fitted", "features": {"waistband": 0.038, "fly": True, "back_pockets": True, "front_pockets": True}},
+    "pants_fitted": {"fit": "fitted", "thickness": 0.0009, "fabric": "twill", "path": "fitted", "features": {"waistband": 0.038, "fly": True, "back_pockets": True, "front_pockets": True}},
+    "shorts": {"fit": "fitted", "thickness": 0.0011, "fabric": "denim", "path": "fitted", "features": {"waistband": 0.038, "fly": True, "back_pockets": True, "front_pockets": True}},
     "swimsuit": {"fit": "compression", "thickness": 0.0007, "fabric": "swim", "path": "fitted"},
     "briefs": {"fit": "compression", "thickness": 0.0006, "fabric": "cotton_knit", "path": "fitted"},
     "bikini_bottom": {"fit": "compression", "thickness": 0.0007, "fabric": "swim", "path": "fitted"},
@@ -562,8 +563,17 @@ def _garment(body, kind, name=None, fit=None, thickness=None, fabric=None, color
         bridge = max(bridge, 10)
     bridge = int(p.get("bridge_iters", bridge))
     if bridge:
-        moulded = kind in ("sports_bra", "bra", "bikini_top", "swimsuit", "bodysuit")
-        _bridge_concavities(bm, body_obj, off, bridge, extra, smooth_body=dict(m, _field=f) if moulded else None)
+        moulded = kind in CN.TOPS      # tops are worn over a bra: smooth bust, no anatomy through fabric
+        crotch = kind in ("swimsuit", "bodysuit", "leggings", "tights", "briefs", "bikini_bottom",
+                          "jeans_skinny", "pants_fitted", "shorts")
+        proxy = None
+        if moulded or crotch:
+            proxy = dict(m, _field=f, _crotch=crotch, _bust=moulded)
+        _bridge_concavities(bm, body_obj, off, bridge, extra, smooth_body=proxy)
+    # loose tops hang straight from the bust / shoulder blades instead of wrapping the waist
+    hang = {"regular": 0.75, "relaxed": 0.9, "oversized": 1.0}.get(fit, 0.0)
+    if hang and kind in CN.TOPS:
+        CN.hang_envelope(bm, m, float(p.get("hang", hang)))
     # relax the hem loop along itself (Laplacian on boundary neighbours only), re-project onto the
     # offset surface so the hem stays on the body: removes stair-steps without shrinking the opening
     bvh0 = BVHTree.FromBMesh(bm)
@@ -577,6 +587,12 @@ def _garment(body, kind, name=None, fit=None, thickness=None, fabric=None, color
         for v, co in new.items():
             loc, _, _, _ = bvh0.find_nearest(co)
             v.co = loc if loc is not None else co
+    # detail resolution: folds, seams and true displacement need ~7 mm base edges (body torso ~15 mm)
+    if p.get("subdivide_base", True):
+        bmesh.ops.subdivide_edges(bm, edges=bm.edges[:], cuts=1, use_grid_fill=True)
+        bm.normal_update()
+    bm.verts.ensure_lookup_table()
+    bm.verts.index_update()
     hd = _hem_distance(bm)
     # body mask by *surface* distance from the hem (the field isn't metric on sloped areas like the
     # trapezius): hide a body vertex only if the garment over it is >= 2 cm from any hem
@@ -589,42 +605,77 @@ def _garment(body, kind, name=None, fit=None, thickness=None, fabric=None, color
     loops = _boundary_loops(bm)
     top_loop = max(loops, key=lambda lp: sum(v.co.z for v in lp) / len(lp)) if loops else []
     wd = _hem_distance(bm, max_d=0.08, seeds=top_loop)
+    # ---- construction: regions, grain, seams ------------------------------------------------
+    feats0 = dict(d.get("features", {}))
+    feats0.update(p.get("features", {}))
+    lab, armf = CN.regions(_GV, m)
+    gu, gv, gc, gth = CN.grain_coords(_GV, m, lab, armf)
+    CN.write_grain_uv(bm, gu, gv, gc)
+    drop = p.get("drop_shoulder", 0.05 if fit == "oversized" else (0.025 if fit == "relaxed" else 0.0))
+    sdfs = CN.seam_fields(_GV, m, kind, lab, armf, gth, gu, gv, feats0, drop_shoulder=drop)
+    hd_arr = np.array([hd[v] for v in bm.verts])
+    hem_w, hem_style = CN.HEMS.get(kind, (0.012, "coverstitch"))
+    hem_w = p.get("hem_width", hem_w)
+    bvh_body = CN.body_bvh(body_obj)
+    min_clear = {"compression": 0.0004, "fitted": 0.0012}.get(fit, 0.002)
+    if kind in CN.TOPS:
+        min_clear = None          # tops rest on a smoothed bust (bra underneath); the skin is masked
+    fold_info = {}
+    if path != "drape" and p.get("folds", True):
+        fold_info = CN.folds(bm, m, kind, fit, fabric, bvh_body, lab, armf,
+                             CN.hem_band_weight(hd_arr, hem_w), min_clear, theta=gth, grain=(gu, gv))
     me = bpy.data.meshes.new(name)
     bm.to_mesh(me)
     hem = me.attributes.new("hem_dist", "FLOAT", "POINT")
-    hem.data.foreach_set("value", np.array([hd[v] for v in bm.verts], np.float32))
+    hem.data.foreach_set("value", hd_arr.astype(np.float32))
     wda = me.attributes.new("waist_dist", "FLOAT", "POINT")
     wda.data.foreach_set("value", np.array([wd[v] for v in bm.verts], np.float32))
-    feats0 = dict(d.get("features", {}))
-    feats0.update(p.get("features", {}))
-    if feats0:
-        for k, arr in _feature_sdfs(bm, m, feats0).items():
-            at = me.attributes.new(k, "FLOAT", "POINT")
-            at.data.foreach_set("value", arr.astype(np.float32))
+    for k, arr in sdfs.items():
+        at = me.attributes.new(k, "FLOAT", "POINT")
+        at.data.foreach_set("value", arr.astype(np.float32))
     bm.free()
     ob = bpy.data.objects.new(name, me)
     bpy.context.scene.collection.objects.link(ob)
-    ob["bh_garment"] = body_obj.name          # layering: later garments collide with this one
+    ob["bh_garment"] = body_obj.name          # layering: later garments are resolved against this one
+    ob["bh_kind"] = kind
     me.shade_smooth()
-    info = {}
+    info = dict(fold_info)
     if path == "drape":
-        # folds need ~6 mm sim resolution; the body topology is ~15 mm on the torso
-        bm2 = bmesh.new()
-        bm2.from_mesh(me)
-        bmesh.ops.subdivide_edges(bm2, edges=bm2.edges[:], cuts=1, use_grid_fill=True)
-        bm2.to_mesh(me)
-        bm2.free()
-        info = _drape(ob, body_obj, m, kind, fabric, dict(p, _fit=fit), sim_frames)
-        # hem/waist distances were per-vertex on the coarse mesh: recompute after subdivision
-        bm3 = bmesh.new()
-        bm3.from_mesh(me)
-        hd3 = _hem_distance(bm3)
-        me.attributes["hem_dist"].data.foreach_set("value", np.array([hd3[v] for v in bm3.verts], np.float32))
-        bm3.free()
-    if p.get("collar", kind in ("tshirt", "tee_fitted", "longsleeve")):
-        info["collar"] = _rib_collar(ob, body_obj, color, p.get("collar_width", 0.018))
+        info.update(_drape(ob, body_obj, m, kind, fabric,
+                           dict(p, _fit=fit, _proxy=dict(m, _field=f) if (kind in CN.TOPS and p.get("proxy", True)) else None), sim_frames))
+        # the sim lets a loose top cling to the waist; re-establish the fall line from the bust over
+        # whatever is worn underneath (no shelf at the waistband), then add folds on top of it
+        info["layer_pushed_pre"] = _resolve_layers(ob, body_obj)
+        if hang and kind in CN.TOPS:
+            bmh = bmesh.new()
+            bmh.from_mesh(me)
+            info["hang_moved"] = CN.hang_envelope(bmh, m, float(p.get("hang", hang)))
+            bmh.to_mesh(me)
+            bmh.free()
+        if p.get("folds", True):
+            bmd = bmesh.new()
+            bmd.from_mesh(me)
+            info.update(CN.folds(bmd, m, kind, fit, fabric, bvh_body, lab, armf,
+                                 CN.hem_band_weight(hd_arr, hem_w), min_clear, theta=gth, grain=(gu, gv)))
+            bmd.to_mesh(me)
+            bmd.free()
+    info["layer_pushed"] = _resolve_layers(ob, body_obj)
+    # curvature attribute (cavity darkening, denim abrasion, spandex stretch whitening)
+    bmc = bmesh.new()
+    bmc.from_mesh(me)
+    cvx = CN.convexity(bmc)
+    bmc.free()
+    ca = me.attributes.new("convex", "FLOAT", "POINT")
+    ca.data.foreach_set("value", cvx.astype(np.float32))
+    # thickness: turned hems are double fabric; Solidify scales by the hem weight
+    hw_arr = CN.hem_band_weight(hd_arr, hem_w)
+    vg = ob.vertex_groups.new(name="hem_band")
+    for i, w in enumerate(hw_arr):
+        vg.add([i], 0.5 + 0.5 * float(w), "REPLACE")
     sol = ob.modifiers.new("Thickness", "SOLIDIFY")
-    sol.thickness = thickness
+    sol.thickness = thickness * 2.0
+    sol.vertex_group = "hem_band"
+    sol.thickness_vertex_group = 0.5
     sol.offset = 1.0 if path == "fitted" else 0.0      # grow outward: never into the skin
     sol.use_rim = True
     sol.use_even_offset = False         # even offset spikes on thin wedges at cut corners
@@ -632,18 +683,48 @@ def _garment(body, kind, name=None, fit=None, thickness=None, fabric=None, color
     if subdivide:
         sub = ob.modifiers.new("Smooth", "SUBSURF")
         sub.levels = 1
-        sub.render_levels = subdivide + 1
-    feats = dict(d.get("features", {}))
-    feats.update(p.get("features", {}))
-    if feats:
-        feats["m"] = {k: m[k] for k in ("cx", "crotch", "waist", "hip", "height")}
+        sub.render_levels = subdivide          # base is already subdivided once (~7 mm); keeps renders in memory
+    # material: grain-aligned fabric with this garment's seams and hem construction
+    style = CN.SEAM_STYLE.get(fabric, "plain")
+    seams = {}
+    for k in sdfs:
+        if k in ("fly_sdf", "pocket_sdf", "yoke_sdf", "fpocket_sdf"):
+            seams[k] = "topstitch"
+        elif k == "outseam_sdf" and style == "felled":
+            seams[k] = "overlock"            # jeans outseam: closed seam, no topstitch
+        elif kind == "swimsuit" and k == "side_sdf":
+            continue
+        else:
+            seams[k] = style
+    feats = dict(feats0)
+    feats.update({"grain": True, "seams": seams, "hem": (hem_w, hem_style)})
     mat = fabrics.make_fabric(f"{name}_{fabric}", fabric, color, features=feats)
     me.materials.append(mat)
+    # sewn-on parts
+    parts = []
+    if p.get("collar", kind in ("tshirt", "tee_fitted", "longsleeve")):
+        parts.append(CN.band(ob, "top", p.get("collar_width", 0.018), 0.001, 0.0014, "rib", color, "collar",
+                             stitch=(0.0045, 0.0105)))
+    wbw = feats0.get("waistband")
+    if wbw:
+        wfab = "spandex" if fabric in ("spandex", "swim") else fabric
+        parts.append(CN.band(ob, "top", wbw, 0.0012, thickness * (2.4 if fabric == "denim" else 2.0), wfab, color,
+                             "waistband", stitch=(0.003, wbw - 0.003) if fabric == "denim" else (0.004,)))
+    if kind == "sports_bra":
+        parts.append(CN.band(ob, "bottom", p.get("underband", 0.03), 0.001, 0.0022, "spandex", color, "underband",
+                             stitch=(0.004, 0.026)))
+    if kind == "socks":
+        parts.append(CN.band(ob, "top", 0.028, 0.0008, 0.0016, "rib", color, "cuff", stitch=()))
+    if feats0.get("fly") and p.get("hardware", True):
+        parts += CN.jeans_hardware(ob, m, gu, gv, gth, wbw or 0.038, mat, name,
+                                   band_top=0.0012 + thickness * 2.4 + 0.0004)
+    info["parts"] = [x for x in parts if x]
     return {"object": ob.name, "kind": kind, "path": path, "fabric": fabric, "verts": len(me.vertices),
             "_covered": covered, **info}
 
 
-def _bridge_concavities(bm, body_obj, ease, iters, extra=None, smooth_body=None):
+def _body_proxy(body_obj, smooth_body=None):
+    """World-space body bmesh; with `smooth_body` the bust is Gaussian-smoothed (bra/moulded proxy)."""
     dg = bpy.context.evaluated_depsgraph_get()
     be = body_obj.evaluated_get(dg)
     bb = bmesh.new()
@@ -659,22 +740,42 @@ def _bridge_concavities(bm, body_obj, ease, iters, extra=None, smooth_body=None)
         m_ = smooth_body
         zone = ((B[:, 2] > m_["underbust"] - 0.03) & (B[:, 2] < m_["armpit"] + 0.045)
                 & (np.abs(B[:, 0] - m_["cx"]) < 0.13))
+        if m_.get("_crotch"):
+            # pubic mound / crotch: garments bridge it (a gusset), anatomy never reads through
+            czone = ((B[:, 2] > m_["crotch"] - 0.03) & (B[:, 2] < m_["crotch"] + 0.09)
+                     & (np.abs(B[:, 0] - m_["cx"]) < 0.07) & (B[:, 1] < np.median(B[:, 1])))
+            if not m_.get("_bust", True):
+                zone = czone
+            else:
+                zone = zone | czone
         idx = np.nonzero(zone)[0]
         tree = cKDTree(B)
+        # area-fair weights: the nipple/areola is densely meshed and would dominate a plain average
+        dens = np.array([len(tree.query_ball_point(B[i], 0.006)) for i in range(len(B))]) if len(idx) else None
         for i in idx:
-            nb = tree.query_ball_point(B[i], 0.035)
+            nb = tree.query_ball_point(B[i], 0.045)
             d = np.linalg.norm(B[nb] - B[i], axis=1)
-            w = np.exp(-0.5 * (d / 0.014) ** 2)
+            w = np.exp(-0.5 * (d / 0.018) ** 2) / np.maximum(dens[nb], 1)
             p = (B[nb] * w[:, None]).sum(0) / w.sum()
             # fade out toward the zone border so the proxy stays continuous
-            fz = min((B[i, 2] - (m_["underbust"] - 0.03)) / 0.03, (m_["armpit"] + 0.045 - B[i, 2]) / 0.03,
-                     (0.13 - abs(B[i, 0] - m_["cx"])) / 0.03, 1.0)
+            if B[i, 2] < m_["crotch"] + 0.1:
+                fz = min((B[i, 2] - (m_["crotch"] - 0.03)) / 0.02, (m_["crotch"] + 0.09 - B[i, 2]) / 0.03,
+                         (0.07 - abs(B[i, 0] - m_["cx"])) / 0.025, 1.0)
+            else:
+                fz = min((B[i, 2] - (m_["underbust"] - 0.03)) / 0.03, (m_["armpit"] + 0.045 - B[i, 2]) / 0.03,
+                         (0.13 - abs(B[i, 0] - m_["cx"])) / 0.03, 1.0)
             # never sink the proxy where the skin stays visible: fade out 2.5-4.5 cm inside the hems
             ff = m_.get("_field")
             if ff is not None:
                 fz = min(fz, (ff[i] - 0.025) / 0.02)
             bb.verts[i].co = Vector(B[i] + (p - B[i]) * max(fz, 0.0))
-    bvh = BVHTree.FromBMesh(bb)
+    return bb
+
+
+def _bridge_concavities(bm, body_obj, ease, iters, extra=None, smooth_body=None):
+    bb = _body_proxy(body_obj, smooth_body)
+    bb.normal_update()
+    bvh = CN.Surface(bb)
     bm.verts.ensure_lookup_table()
     bm.verts.index_update()
     X = np.array([v.co[:] for v in bm.verts])
@@ -703,6 +804,34 @@ def _bridge_concavities(bm, body_obj, ease, iters, extra=None, smooth_body=None)
             if d.dot(nrm) < e:
                 Y[i] = loc + nrm * e
         X = Y
+    if iters >= 60 or smooth_body:
+        # (moulded garments too: on the densely meshed areola the uniform Laplacian barely moves,
+        # so the garment is rebuilt from the smoothed proxy + a smoothed stand-off)
+        # the uniform Laplacian drifts differently on dense/sparse body topology (a step at the waist
+        # where MakeHuman's loop density changes). Re-derive positions from a spatially smoothed
+        # stand-off field: topology-independent, so the bridged surface is smooth.
+        from scipy.spatial import cKDTree
+        locs, nrms, gaps = [], [], []
+        for i in range(len(X)):
+            loc, nrm, _, _ = bvh.find_nearest(Vector(X[i]))
+            locs.append(loc)
+            nrms.append(nrm)
+            gaps.append((Vector(X[i]) - loc).dot(nrm) if loc is not None else 0.0)
+        gaps = np.array(gaps)
+        tree = cKDTree(X)
+        gs = gaps.copy()
+        for i in range(len(X)):
+            if is_b[i] or locs[i] is None:
+                continue
+            nb = tree.query_ball_point(X[i], 0.03)
+            d = np.linalg.norm(X[nb] - X[i], axis=1)
+            w = np.exp(-0.5 * (d / 0.013) ** 2)
+            gs[i] = float((gaps[nb] * w).sum() / w.sum())
+        for i in range(len(X)):
+            if is_b[i] or locs[i] is None:
+                continue
+            e = ease + (extra[i] if extra is not None else 0.0)
+            X[i] = np.array(locs[i] + nrms[i] * max(gs[i], e))
     for v, co in zip(bm.verts, X):
         v.co = co
     bm.normal_update()
@@ -745,6 +874,75 @@ def _rib_collar(ob, body_obj, color, width):
     return co.name
 
 
+def _resolve_layers(ob, body_obj, clear=0.0022):
+    """Layering: the new garment (incl. its folds) must clear every garment already on this body and
+    their sewn-on parts (waistbands, belt loops, buttons) -- evaluated, i.e. with thickness."""
+    dg = bpy.context.evaluated_depsgraph_get()
+    lower = [o for o in bpy.context.scene.objects if o is not ob and o.type == "MESH"
+             and (o.get("bh_garment") == body_obj.name or (o.parent and o.parent.get("bh_garment") == body_obj.name))
+             and o.parent is not ob]
+    if not lower:
+        return 0
+    bb = bmesh.new()
+    for o in lower:
+        ev = o.evaluated_get(dg)
+        tmp = bmesh.new()
+        tmp.from_mesh(ev.to_mesh())
+        ev.to_mesh_clear()
+        tmp.transform(o.matrix_world)
+        me_t = bpy.data.meshes.new("_tmp_layer")
+        tmp.to_mesh(me_t)
+        tmp.free()
+        bb.from_mesh(me_t)
+        bpy.data.meshes.remove(me_t)
+    lbvh = BVHTree.FromBMesh(bb)
+    bb.free()
+    body = CN.Surface(body_obj)
+    me = ob.data
+    Minv = ob.matrix_world.inverted()
+    disp = np.zeros(len(me.vertices))
+    dirs = [None] * len(me.vertices)
+    # cast from outside, inward along the *body* normal: the first lower-layer surface met is the
+    # outermost one under this point (works for thin parts like belt loops and never snags on rims)
+    for i, v in enumerate(me.vertices):
+        p = ob.matrix_world @ v.co
+        loc, n, _, _ = body.nearest(p, 0.08)
+        if loc is None:
+            continue
+        start = p + n * 0.03
+        hit, hn, _, hd_ = lbvh.ray_cast(start, -n, 0.03 + 0.02)
+        if hit is None:
+            continue
+        need = (hit - loc).dot(n) + clear          # required stand-off from the body
+        have = (p - loc).dot(n)
+        if need > have:
+            disp[i] = need - have
+            dirs[i] = n
+    hit = np.nonzero(disp > 0)[0]
+    if not len(hit):
+        return 0
+    # feather the push into the neighbourhood so it reads as fabric riding over, not a dent
+    from scipy.spatial import cKDTree
+    X = np.array([v.co[:] for v in me.vertices])
+    tree = cKDTree(X[hit])
+    near = tree.query_ball_point(X, 0.09)
+    for i, nb in enumerate(near):
+        if not nb:
+            continue
+        j = hit[nb]
+        d = np.linalg.norm(X[j] - X[i], axis=1)
+        # fabric spans over a ridge: the lift decays over several cm (more above, where it hangs from)
+        up = (X[j, 2] - X[i, 2]) < 0                    # this vertex is above the obstacle
+        w = np.exp(-d / np.where(up, 0.04, 0.02))
+        amt = float((disp[j] * w).max())
+        if amt <= 0:
+            continue
+        n = dirs[j[int(np.argmax(disp[j] * w))]]
+        me.vertices[i].co = Minv @ (ob.matrix_world @ me.vertices[i].co + n * amt)
+    me.update()
+    return int(len(hit))
+
+
 def _drape(ob, body, m, kind, fabric, p, frames):
     """Cloth-simulate the garment over the body; support lines pinned."""
     from . import fabrics
@@ -759,10 +957,19 @@ def _drape(ob, body, m, kind, fabric, p, frames):
         top = P[:, 2].max()
         pin = P[:, 2] > top - 0.025
     vg.add([int(i) for i in np.nonzero(pin)[0]], 1.0, "REPLACE")
-    col = body.modifiers.get("Collision") or body.modifiers.new("Collision", "COLLISION")
-    body.collision.thickness_outer = 0.004
-    body.collision.thickness_inner = 0.004
-    body.collision.cloth_friction = 5.0
+    collider = body
+    if p.get("_proxy") is not None:
+        pb = _body_proxy(body, p["_proxy"])
+        pme = bpy.data.meshes.new("_bh_collider")
+        pb.to_mesh(pme)
+        pb.free()
+        collider = bpy.data.objects.new("_bh_collider", pme)
+        bpy.context.scene.collection.objects.link(collider)
+        collider.hide_render = True
+    col = collider.modifiers.get("Collision") or collider.modifiers.new("Collision", "COLLISION")
+    collider.collision.thickness_outer = 0.004
+    collider.collision.thickness_inner = 0.004
+    collider.collision.cloth_friction = 5.0
     # layering: garments already on this body are colliders too (a tee drapes *over* the jeans)
     layers = [o for o in bpy.context.scene.objects
               if o is not ob and o.get("bh_garment") == body.name and o.type == "MESH"]
@@ -770,7 +977,7 @@ def _drape(ob, body, m, kind, fabric, p, frames):
     cl = ob.modifiers.new("Cloth", "CLOTH")
     s = cl.settings
     props = fabrics.FABRICS.get(fabric, {}).get("cloth", {})
-    s.quality = 5
+    s.quality = 8
     s.mass = props.get("mass", 0.2)
     s.tension_stiffness = props.get("tension", 15)
     # woven/knit fabric buckles instead of compressing: low compression stiffness is what makes folds
@@ -780,48 +987,50 @@ def _drape(ob, body, m, kind, fabric, p, frames):
     s.air_damping = 1.0
     s.vertex_group_mass = "pin"
     # fabric excess: a negative shrink grows the rest lengths, the surplus buckles into folds
-    s.shrink_min = p.get("shrink", {"regular": -0.02, "relaxed": -0.04, "oversized": -0.06}.get(p.get("_fit"), -0.015))
+    s.shrink_min = p.get("shrink", {"regular": -0.004, "relaxed": -0.012, "oversized": -0.02}.get(p.get("_fit"), -0.004))
     cs = cl.collision_settings
     cs.distance_min = 0.003
     cs.use_self_collision = p.get("self_collision", False)
     cl.point_cache.frame_start = 1
     cl.point_cache.frame_end = frames
     sc.frame_start, sc.frame_end = 1, frames
-    for fr in range(1, frames + 1):
-        sc.frame_set(fr)
-    with bpy.context.temp_override(object=ob, active_object=ob, selected_objects=[ob]):
-        bpy.ops.object.modifier_apply(modifier=cl.name)
+    X0 = np.array([v.co[:] for v in me.vertices])
+    lo, hi = X0.min(0) - 0.15, X0.max(0) + 0.15
+
+    def run():
+        for fr in range(1, frames + 1):
+            sc.frame_set(fr)
+        dg = bpy.context.evaluated_depsgraph_get()
+        ev = ob.evaluated_get(dg)
+        Y = np.array([v.co[:] for v in ev.data.vertices])
+        return bool(np.all(Y >= lo) and np.all(Y <= hi))
+
+    ok = run()
+    if not ok:                       # unstable: retry finer, then give up (procedural folds still apply)
+        cl.point_cache.frame_end = frames
+        s.quality = 16
+        cs.distance_min = 0.004
+        for fr in range(frames, 0, -1):
+            pass
+        bpy.ops.ptcache.free_bake_all() if False else None
+        cl.point_cache.frame_start = 1
+        sc.frame_set(1)
+        ok = run()
+    if ok:
+        with bpy.context.temp_override(object=ob, active_object=ob, selected_objects=[ob]):
+            bpy.ops.object.modifier_apply(modifier=cl.name)
+    else:
+        ob.modifiers.remove(cl)
+        for v, co in zip(me.vertices, X0):
+            v.co = co
     sc.frame_set(1)
-    body.modifiers.remove(col)
-    # layering: push the draped garment out of every lower layer (base mesh normals face outward;
-    # clearance = that layer's thickness + 2.5 mm)
-    pushed = 0
-    for o in layers:
-        lb = bmesh.new()
-        lb.from_mesh(o.data)
-        lb.transform(o.matrix_world)
-        lb.normal_update()
-        lbvh = BVHTree.FromBMesh(lb)
-        sol = o.modifiers.get("Thickness")
-        clear = (sol.thickness if sol else 0.001) + 0.0025
-        for v in me.vertices:
-            p = ob.matrix_world @ v.co
-            loc, nrm, _, dist = lbvh.find_nearest(p, 0.03)
-            if loc is None:
-                continue
-            if (p - loc).dot(nrm) < clear:
-                v.co = ob.matrix_world.inverted() @ (loc + nrm * clear)
-                pushed += 1
-        lb.free()
-    if pushed:
-        # relax the pushed band so it doesn't show a step
-        bmr = bmesh.new()
-        bmr.from_mesh(me)
-        bmesh.ops.smooth_vert(bmr, verts=[v for v in bmr.verts if not v.is_boundary], factor=0.3,
-                              use_axis_x=True, use_axis_y=True, use_axis_z=True)
-        bmr.to_mesh(me)
-        bmr.free()
-    return {"simulated_frames": frames, "pinned": int(pin.sum()), "layer_pushed": pushed}
+    if collider is body:
+        body.modifiers.remove(col)
+    else:
+        pme = collider.data
+        bpy.data.objects.remove(collider)
+        bpy.data.meshes.remove(pme)
+    return {"simulated_frames": frames, "pinned": int(pin.sum()), "sim_stable": ok}
 
 
 # ---------------------------------------------------------------- checks

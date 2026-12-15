@@ -175,5 +175,32 @@ Built as last → sole unit → upper → laces:
 ### Layering order used for outfits
 Underwear/swim → base (leggings, tee_fitted, bodysuit) → bottoms (jeans) → tops (tshirt drapes over the jeans' waistband) → shoes last.
 
+## 10. Folds, thickness, seams, fabrics, construction (round 5)
+
+Implemented in `addon/blender_hands/construction.py` (new) and `fabrics.py` v2; validated in front/back/side/quarter renders.
+
+**Grain.** Every garment gets a `grain` UV in metres: u = arc length around the body (from centre front; wrap at centre back), around each leg, or around the sleeve (from the sleeve top; wrap at the underarm seam); v = length along it. Knit wales, twill, slub streaks, stitch dashes and satin anisotropy all follow it.
+
+**Folds** (three physical sources, never random lumps):
+- *Drape (slack) folds*: amplitude ∝ stand-off from the body (0 at 4 mm, full at 29 mm) × how vertical the surface is; profile = rounded sine across the grain (wavelength by fabric: jersey 45 mm, denim 70 mm), phase meanders slowly and amplitude starts/stops with low-frequency noise. Torso folds use one fixed vertical axis (per-slice centres follow the shoulder blades and turn folds into horizontal ripples). Faded out above the armpit: shoulders and neckline carry the garment.
+- *Tension folds*: radiating from stress points (armpits, on the side panel and sleeve only), bust-to-armpit drag lines on fitted tops, crotch whiskers on woven bottoms only (on knits they read as scratches).
+- *Compression folds*: honeycombs behind the knee, stacking above the jeans hem, elbow and wrist bunching on long sleeves.
+- *Hang envelope*: below the armpit a loose top may not sit inside the vertical extrusion of the cross-sections above it, so it falls from the bust and shoulder blades instead of wrapping the waist. Ramp it in over 7 cm and keep 2–7 cm clear of the sleeves (moving torso fabric through the armscye folds triangles over and the cloth solver explodes).
+- Cloth sim: jersey bending 1.0, quality 8, small surplus (−0.4 % regular, −2 % oversized). Large surplus crumples into paper-like clusters. Sims are checked against a bounding box, retried once, and dropped if unstable (the procedural folds still apply).
+
+**Thickness.** Real values: jersey 0.8 mm, denim 1.1 mm, spandex 0.6 mm. Turned hems are double fabric: a `hem_band` vertex group scales Solidify from ×1 to ×2 and the band stands 0.4 mm proud. Sewn-on parts are separate pieces with their own thickness: rib collar 1.4 mm, jeans waistband 2.6 mm (four plies), leggings waistband 1.2 mm, elastic underband on sports bras, rib sock cuffs. Band seam edges are level-set cuts relaxed along themselves; whole-face strips leave notches.
+
+**Seams and stitching** (signed fields → true displacement, `displacement_method = BOTH`, plus bump):
+- Tees: side and shoulder seams (θ = ±90° on the torso), set-in armscye (a plane through the shoulder point along the arm, shifted 2.5–5 cm down the arm for dropped shoulders), underarm sleeve seam, all overlocked (a gutter plus seam-allowance ridges). Hems: twin-needle coverstitch.
+- Jeans: felled inseam (gutter + double golden topstitch at 3.5/9.5 mm + seam fade), plain overlocked outseam, centre rises, J-fly, scoop front pockets, pentagon back pockets, yoke, waistband with edge stitching. Hardware: 5 belt loops, shank button and 4 rivets. Loops and button must sit on the *waistband* (lift + thickness) or they disappear inside it.
+- Activewear: flatlock seams (a flat raised stitch band both sides). Swimwear: bound edges with zig-zag.
+- Stitch dashes = sin(u·k)·sin(v·k) on the grain (3.3 mm stitch length) so they dash along any seam direction.
+
+**Fabric identity at distance:** heather mottling (jersey), warp slub streaks + abraded ridges + seam/hem fade + front-thigh wash (denim), stretch whitening over curvature (spandex, swim), cavity darkening in fold valleys from a per-vertex `convex` attribute (all). Regular twill bands alias into moiré at full-body scale: weft shows as a fine noise speckle; the bands are bump only.
+
+**Layering.** The new garment is resolved against everything already on the body *with* thickness and sewn-on parts: rays are cast inward along the body normal from 3 cm outside, so the first lower-layer surface hit is the outermost one under that point. Thin parts like belt loops are caught, and the ray never snags on a lower garment's rim. The lift feathers over 2–4 cm (more above the obstacle) so the tee rides over the waistband instead of forming a shelf.
+
+**Tops are worn over a bra.** Every top drapes over a smoothed-bust proxy (area-fair Gaussian: the densely meshed areola would otherwise dominate the average). The proxy is also the cloth collider. The skin underneath is masked.
+
 ## Sources
 Standard garment-construction and pattern-making practice, Hogarth's seven fold types (*Dynamic Wrinkles and Drapery*), common fabric weights. Production texture conventions and measured values from the user's game-asset textures (【user file】).

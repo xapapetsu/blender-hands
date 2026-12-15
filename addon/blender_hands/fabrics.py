@@ -1,39 +1,46 @@
-"""Fabric library: shader + cloth-simulation properties per fabric (knowledge/clothing_study.md §5).
+"""Fabric library v2: shader + cloth-simulation properties per fabric (knowledge/clothing_study.md §5).
 
-Weave/knit structure is procedural in object space at real-world scale (metres), so it holds
-on any garment without UV work. Hems get a coverstitch groove from the garment's `hem_dist`.
+Structure follows the fabric grain (the garment's `grain` UV: u around the body, v along it, in
+metres) so knit wales run down the body, denim twill rises at 45 deg and stitches dash along seams.
+Construction lines (seams, hems, topstitching) are true displacement + bump from per-vertex signed
+distance attributes written by clothing/construction. Fabric identity at a distance comes from:
+heather mottling (jersey), warp slub streaks + abraded ridges + seam fade (denim), stretch whitening
+(spandex), wales (rib), anisotropic sheen along the grain (satin), and cavity darkening in folds.
 """
 import bpy
 
 from .ops import command
 
 FABRICS = {
-    #            base colour (linear)        roughness  sheen  coat   structure   cloth sim props
-    "jersey": {"color": (0.78, 0.76, 0.72), "rough": 0.86, "sheen": 0.25, "structure": "knit", "pitch": 0.0012,
-               "cloth": {"mass": 0.15, "tension": 10, "shear": 4, "bending": 0.35}},
-    "rib": {"color": (0.75, 0.74, 0.72), "rough": 0.85, "sheen": 0.2, "structure": "rib", "pitch": 0.0022,
-            "cloth": {"mass": 0.2, "tension": 12, "shear": 5, "bending": 0.2}},
-    "cotton_knit": {"color": (0.8, 0.8, 0.8), "rough": 0.88, "sheen": 0.2, "structure": "knit", "pitch": 0.0011,
+    "jersey": {"color": (0.78, 0.76, 0.72), "rough": 0.88, "sheen": 0.35, "sheen_rough": 0.45, "structure": "knit",
+               "pitch": 0.0011, "heather": 0.05, "thickness": 0.0008,
+               "cloth": {"mass": 0.15, "tension": 10, "shear": 4, "bending": 1.0}},
+    "rib": {"color": (0.75, 0.74, 0.72), "rough": 0.88, "sheen": 0.3, "structure": "rib", "pitch": 0.0024,
+            "heather": 0.06, "thickness": 0.0014, "cloth": {"mass": 0.2, "tension": 12, "shear": 5, "bending": 0.2}},
+    "cotton_knit": {"color": (0.8, 0.8, 0.8), "rough": 0.9, "sheen": 0.3, "structure": "knit", "pitch": 0.001,
+                    "heather": 0.05, "thickness": 0.0009,
                     "cloth": {"mass": 0.15, "tension": 10, "shear": 4, "bending": 0.08}},
-    "spandex": {"color": (0.03, 0.03, 0.035), "rough": 0.62, "sheen": 0.45, "structure": "micro",
-                "pitch": 0.0005, "cloth": {"mass": 0.12, "tension": 6, "shear": 3, "bending": 0.05}},
-    "swim": {"color": (0.08, 0.12, 0.35), "rough": 0.6, "sheen": 0.25, "structure": "micro",
-             "pitch": 0.0005, "cloth": {"mass": 0.12, "tension": 6, "shear": 3, "bending": 0.05}},
+    "spandex": {"color": (0.03, 0.03, 0.035), "rough": 0.58, "sheen": 0.5, "sheen_rough": 0.3, "structure": "micro",
+                "pitch": 0.0005, "stretch_white": 0.35, "thickness": 0.0006,
+                "cloth": {"mass": 0.12, "tension": 6, "shear": 3, "bending": 0.05}},
+    "swim": {"color": (0.08, 0.12, 0.35), "rough": 0.62, "sheen": 0.3, "sheen_rough": 0.35,
+             "structure": "micro", "pitch": 0.0005, "stretch_white": 0.12, "thickness": 0.0007,
+             "cloth": {"mass": 0.12, "tension": 6, "shear": 3, "bending": 0.05}},
     "sheer": {"color": (0.02, 0.018, 0.018), "rough": 0.45, "sheen": 0.5, "structure": "micro", "pitch": 0.0004,
-              "alpha": True, "cloth": {"mass": 0.05, "tension": 5, "shear": 2, "bending": 0.02}},
-    "denim": {"color": (0.012, 0.024, 0.068), "rough": 0.82, "sheen": 0.1, "structure": "twill", "pitch": 0.0014,
-              "wash": True, "thread": (0.55, 0.3, 0.07), "cloth": {"mass": 0.45, "tension": 40, "shear": 20, "bending": 6.0}},
+              "alpha": True, "thickness": 0.0002, "cloth": {"mass": 0.05, "tension": 5, "shear": 2, "bending": 0.02}},
+    "denim": {"color": (0.012, 0.024, 0.068), "rough": 0.84, "sheen": 0.08, "structure": "twill", "pitch": 0.0016,
+              "wash": True, "slub": 0.07, "abrade": 0.2, "seam_fade": 0.35, "thread": (0.55, 0.3, 0.07),
+              "thickness": 0.0011, "cloth": {"mass": 0.45, "tension": 40, "shear": 20, "bending": 6.0}},
     "twill": {"color": (0.42, 0.36, 0.26), "rough": 0.8, "sheen": 0.1, "structure": "twill", "pitch": 0.0009,
-              "cloth": {"mass": 0.3, "tension": 25, "shear": 12, "bending": 2.0}},
-    "satin": {"color": (0.55, 0.12, 0.14), "rough": 0.22, "sheen": 0.4, "aniso": 0.6, "structure": "micro",
-              "pitch": 0.0003, "cloth": {"mass": 0.1, "tension": 8, "shear": 3, "bending": 0.03}},
-    "canvas": {"color": (0.85, 0.84, 0.8), "rough": 0.85, "sheen": 0.05, "structure": "plain", "pitch": 0.0016,
-               "cloth": {"mass": 0.4, "tension": 40, "shear": 20, "bending": 5}},
-    "rubber": {"color": (0.82, 0.82, 0.8), "rough": 0.62, "sheen": 0.0, "structure": "none",
-               "cloth": {}},
+              "slub": 0.05, "thickness": 0.0008, "cloth": {"mass": 0.3, "tension": 25, "shear": 12, "bending": 2.0}},
+    "satin": {"color": (0.55, 0.12, 0.14), "rough": 0.22, "sheen": 0.4, "aniso": 0.75, "structure": "micro",
+              "pitch": 0.0003, "thickness": 0.0004, "cloth": {"mass": 0.1, "tension": 8, "shear": 3, "bending": 0.03}},
+    "canvas": {"color": (0.85, 0.84, 0.8), "rough": 0.85, "sheen": 0.05, "structure": "plain", "pitch": 0.0012,
+               "slub": 0.06, "cloth": {"mass": 0.4, "tension": 40, "shear": 20, "bending": 5}},
+    "rubber": {"color": (0.82, 0.82, 0.8), "rough": 0.62, "sheen": 0.0, "structure": "none", "cloth": {}},
     "rubber_dark": {"color": (0.03, 0.03, 0.03), "rough": 0.7, "sheen": 0.0, "structure": "none", "cloth": {}},
-    "leather": {"color": (0.06, 0.035, 0.025), "rough": 0.45, "sheen": 0.05, "coat": 0.1, "structure": "grain",
-                "pitch": 0.0015, "cloth": {"mass": 0.6, "tension": 60, "shear": 30, "bending": 10}},
+    "leather": {"color": (0.06, 0.035, 0.025), "rough": 0.45, "sheen": 0.05, "coat": 0.12, "structure": "grain",
+                "pitch": 0.0015, "edge_wear": 0.3, "cloth": {"mass": 0.6, "tension": 60, "shear": 30, "bending": 10}},
     "lace": {"color": (0.9, 0.88, 0.85), "rough": 0.7, "sheen": 0.3, "structure": "lace", "pitch": 0.004,
              "alpha": True, "cloth": {"mass": 0.08, "tension": 8, "shear": 3, "bending": 0.05}},
 }
@@ -51,276 +58,336 @@ def _n(nt, t, loc, **inp):
 
 
 def S(sockets, name):
-    """Socket by name among the *enabled* ones: Mix/MapRange carry hidden float/vector/colour twins
-    with the same name, and sockets["A"] silently returns the float twin."""
+    """Socket by name among the *enabled* ones (Mix/MapRange carry hidden same-name twins)."""
     for s in sockets:
         if s.name == name and s.enabled:
             return s
     return sockets[name]
 
 
+class _G:
+    """Small node-graph helper."""
+    def __init__(self, nt):
+        self.nt, self.L, self.y = nt, nt.links, 0
+
+    def node(self, t, **kw):
+        self.y -= 160
+        return _n(self.nt, t, (-600, self.y), **kw)
+
+    def math(self, op, a, b=None, clamp=False):
+        m = self.node("ShaderNodeMath", operation=op)
+        m.use_clamp = clamp
+        for i, x in enumerate((a, b)):
+            if x is None:
+                continue
+            if isinstance(x, (int, float)):
+                m.inputs[i].default_value = x
+            else:
+                self.L.new(x, m.inputs[i])
+        return m.outputs[0]
+
+    def mixc(self, a, b, fac, blend="MIX"):
+        m = self.node("ShaderNodeMix", data_type="RGBA", blend_type=blend)
+        for name, x in (("A", a), ("B", b), ("Factor", fac)):
+            if isinstance(x, (tuple, list)):
+                S(m.inputs, name).default_value = (*x[:3], 1) if name != "Factor" else x
+            elif isinstance(x, (int, float)):
+                S(m.inputs, name).default_value = x
+            else:
+                self.L.new(x, S(m.inputs, name))
+        return S(m.outputs, "Result")
+
+    def maprange(self, v, a, b, c=0.0, d=1.0, smooth=False):
+        m = self.node("ShaderNodeMapRange", interpolation_type="SMOOTHSTEP" if smooth else "LINEAR")
+        m.inputs["From Min"].default_value = a
+        m.inputs["From Max"].default_value = b
+        m.inputs["To Min"].default_value = c
+        m.inputs["To Max"].default_value = d
+        self.L.new(v, m.inputs["Value"])
+        return m.outputs["Result"]
+
+    def attr(self, name):
+        return self.node("ShaderNodeAttribute", attribute_name=name).outputs["Fac"]
+
+    def band(self, src, centre, half):
+        """1 within `half` of value `centre`, smooth falloff to 0 at 2.2*half."""
+        d = self.math("ABSOLUTE", self.math("SUBTRACT", src, centre))
+        return self.maprange(d, half, half * 2.2, 1.0, 0.0, smooth=True)
+
+    def maxall(self, socks):
+        acc = socks[0]
+        for s in socks[1:]:
+            acc = self.math("MAXIMUM", acc, s)
+        return acc
+
+
 def make_fabric(name, kind, color=None, features=None):
     spec = FABRICS.get(kind, FABRICS["jersey"])
+    feats = features or {}
     mat = bpy.data.materials.get(name) or bpy.data.materials.new(name)
     mat.use_nodes = True
     nt = mat.node_tree
     nt.nodes.clear()
+    g = _G(nt)
     L = nt.links
-    out = _n(nt, "ShaderNodeOutputMaterial", (900, 0))
-    b = _n(nt, "ShaderNodeBsdfPrincipled", (600, 0))
-    col = tuple(color) if color else spec["color"]
-    if len(col) == 3:
-        col = (*col, 1.0)
+    out = _n(nt, "ShaderNodeOutputMaterial", (1200, 0))
+    b = _n(nt, "ShaderNodeBsdfPrincipled", (900, 0))
+    col = tuple(color)[:3] if color else spec["color"]
     b.inputs["Roughness"].default_value = spec["rough"]
     b.inputs["Sheen Weight"].default_value = spec.get("sheen", 0.0)
-    b.inputs["Sheen Roughness"].default_value = 0.4
+    b.inputs["Sheen Roughness"].default_value = spec.get("sheen_rough", 0.4)
     if spec.get("coat"):
         b.inputs["Coat Weight"].default_value = spec["coat"]
         b.inputs["Coat Roughness"].default_value = 0.25
+    grain = bool(feats.get("grain"))
+    if grain:
+        uvn = g.node("ShaderNodeUVMap", uv_map="grain")
+        P = uvn.outputs["UV"]                                  # (u, v, 0) metres along the grain
+    else:
+        P = g.node("ShaderNodeTexCoord").outputs["Object"]
     if spec.get("aniso"):
         b.inputs["Anisotropic"].default_value = spec["aniso"]
-    tc = _n(nt, "ShaderNodeTexCoord", (-1400, 0))
-    base = _n(nt, "ShaderNodeRGB", (-400, 300))
-    base.outputs[0].default_value = col
-    color_out = base.outputs[0]
+        if grain:
+            tg = g.node("ShaderNodeTangent", direction_type="UV_MAP", uv_map="grain")
+            L.new(tg.outputs["Tangent"], b.inputs["Tangent"])
     pitch = spec.get("pitch", 0.001)
     st = spec.get("structure", "none")
-    height = None
-    if st in ("knit", "rib", "twill", "plain", "micro"):
-        # weave/knit pattern in object space; scale so one repeat = pitch metres
-        scale = 1.0 / pitch
-        mp = _n(nt, "ShaderNodeMapping", (-1150, -200))
-        if st == "twill":
-            mp.inputs["Rotation"].default_value = (0.0, 0.785, 0.0)   # 45 deg diagonal
-        L.new(tc.outputs["Object"], mp.inputs["Vector"])
-        if st in ("knit", "rib"):
-            w = _n(nt, "ShaderNodeTexWave", (-900, -200), wave_type="BANDS", bands_direction="X")
-            w.inputs["Scale"].default_value = scale / 6.28 * 6.28 / 6.28
-            w.inputs["Scale"].default_value = scale / 6.0
-            w.inputs["Distortion"].default_value = 0.6 if st == "knit" else 0.2
-            w.inputs["Detail"].default_value = 1.0
-        elif st == "twill":
-            w = _n(nt, "ShaderNodeTexWave", (-900, -200), wave_type="BANDS", bands_direction="X")
-            w.inputs["Scale"].default_value = scale / 6.0
-            w.inputs["Distortion"].default_value = 0.8
-        elif st == "plain":
-            w = _n(nt, "ShaderNodeTexChecker", (-900, -200))
-            w.inputs["Scale"].default_value = scale
-        else:
-            w = _n(nt, "ShaderNodeTexNoise", (-900, -200))
-            w.inputs["Scale"].default_value = scale
-            w.inputs["Detail"].default_value = 2.0
-        L.new(mp.outputs["Vector"], w.inputs["Vector"])
-        height = w.outputs["Fac"] if "Fac" in w.outputs else w.outputs[0]
-        if st == "twill":
-            # indigo warp over white weft: the twill lines lighten slightly; slub variation
-            mix = _n(nt, "ShaderNodeMix", (-150, 250), data_type="RGBA")
-            S(mix.inputs, "B").default_value = (col[0] * 2.2 + 0.05, col[1] * 2.0 + 0.05, col[2] * 1.6 + 0.05, 1)
-            ramp = _n(nt, "ShaderNodeMapRange", (-500, 200))
-            ramp.inputs["From Min"].default_value = 0.55
-            ramp.inputs["From Max"].default_value = 1.0
-            ramp.inputs["To Max"].default_value = 0.35
-            L.new(height, ramp.inputs["Value"])
-            L.new(ramp.outputs["Result"], S(mix.inputs, "Factor"))
-            L.new(color_out, S(mix.inputs, "A"))
-            color_out = S(mix.outputs, "Result")
+    colr = g.node("ShaderNodeRGB").outputs[0]
+    colr.default_value = (*col, 1)
+    C = colr
+    fine_h = None          # fine weave/knit height (bump only)
+    disp_parts = []        # true displacement contributions (metres)
+
+    def mapped(sx, sy, sz=1.0, rot=0.0):
+        mp = g.node("ShaderNodeMapping")
+        mp.inputs["Scale"].default_value = (sx, sy, sz)
+        mp.inputs["Rotation"].default_value = (0, 0, rot)
+        L.new(P, mp.inputs["Vector"])
+        return mp.outputs["Vector"]
+
+    WAVE_K = 0.31416          # Blender wave bands: period = 2*pi / (20 * scale)
+    if st in ("knit", "rib"):
+        w = g.node("ShaderNodeTexWave", wave_type="BANDS", bands_direction="X")
+        w.inputs["Scale"].default_value = WAVE_K / pitch
+        w.inputs["Distortion"].default_value = 0.3 if st == "knit" else 0.05
+        L.new(mapped(1, 1), w.inputs["Vector"])
+        fine_h = w.outputs["Fac"]
+        # (rib wales stay bump-only: true displacement at 2.4 mm aliases into ruffles on a band mesh)
+    elif st == "twill":
+        w = g.node("ShaderNodeTexWave", wave_type="BANDS", bands_direction="X")
+        w.inputs["Scale"].default_value = WAVE_K / pitch
+        w.inputs["Distortion"].default_value = 0.0
+        L.new(mapped(1, 1, rot=0.785), w.inputs["Vector"])
+        fine_h = w.outputs["Fac"]
+        # weft (white) peeking between indigo floats: a fine *noise* speckle, not the regular twill
+        # bands (regular bands alias into moire at full-body render scale)
+        sp = g.node("ShaderNodeTexNoise")
+        sp.inputs["Scale"].default_value = 1.0
+        sp.inputs["Detail"].default_value = 2.0
+        L.new(mapped(1 / 0.0009, 1 / 0.0009), sp.inputs["Vector"])
+        C = g.mixc(C, tuple(min(1, c * 3 + 0.1) for c in col), g.maprange(sp.outputs["Fac"], 0.6, 0.85, 0.0, 0.25))
+    elif st == "plain":
+        w = g.node("ShaderNodeTexChecker")
+        w.inputs["Scale"].default_value = 1.0 / pitch
+        L.new(P, w.inputs["Vector"])
+        fine_h = w.outputs["Fac"]
+    elif st == "micro":
+        w = g.node("ShaderNodeTexNoise")
+        w.inputs["Scale"].default_value = 1.0 / pitch
+        L.new(P, w.inputs["Vector"])
+        fine_h = w.outputs["Fac"]
     elif st == "grain":
-        v = _n(nt, "ShaderNodeTexVoronoi", (-900, -200))
+        v = g.node("ShaderNodeTexVoronoi")
         v.inputs["Scale"].default_value = 1.0 / pitch
-        L.new(tc.outputs["Object"], v.inputs["Vector"])
-        height = v.outputs["Distance"]
+        L.new(P, v.inputs["Vector"])
+        fine_h = v.outputs["Distance"]
     elif st == "lace":
-        v = _n(nt, "ShaderNodeTexVoronoi", (-900, -200), feature="DISTANCE_TO_EDGE")
+        v = g.node("ShaderNodeTexVoronoi", feature="DISTANCE_TO_EDGE")
         v.inputs["Scale"].default_value = 1.0 / pitch
-        L.new(tc.outputs["Object"], v.inputs["Vector"])
-        thr = _n(nt, "ShaderNodeMapRange", (-600, -300))
-        thr.inputs["From Min"].default_value = 0.04
-        thr.inputs["From Max"].default_value = 0.08
-        thr.inputs["To Min"].default_value = 1.0
-        thr.inputs["To Max"].default_value = 0.0
-        L.new(v.outputs["Distance"], thr.inputs["Value"])
-        L.new(thr.outputs["Result"], b.inputs["Alpha"])
-        height = v.outputs["Distance"]
-    # large-scale tone variation (slub / dye lot / wear)
-    nz = _n(nt, "ShaderNodeTexNoise", (-900, 450))
-    nz.inputs["Scale"].default_value = 6.0
-    nz.inputs["Detail"].default_value = 4.0
-    L.new(tc.outputs["Object"], nz.inputs["Vector"])
-    var = _n(nt, "ShaderNodeMix", (100, 300), data_type="RGBA", blend_type="OVERLAY")
-    S(var.inputs, "Factor").default_value = 0.12
-    L.new(color_out, S(var.inputs, "A"))
-    L.new(nz.outputs["Color"], S(var.inputs, "B"))
-    color_out = S(var.outputs, "Result")
+        L.new(P, v.inputs["Vector"])
+        L.new(g.maprange(v.outputs["Distance"], 0.04, 0.08, 1.0, 0.0), b.inputs["Alpha"])
+        fine_h = v.outputs["Distance"]
+    # heather: fibre-level two-tone mottling (stretched along the wales)
+    if spec.get("heather"):
+        hn = g.node("ShaderNodeTexNoise")
+        hn.inputs["Scale"].default_value = 1.0
+        hn.inputs["Detail"].default_value = 6.0
+        L.new(mapped(1 / 0.0016, 1 / 0.0045), hn.inputs["Vector"])
+        h = g.maprange(hn.outputs["Fac"], 0.35, 0.65, -1.0, 1.0)
+        amt = spec["heather"]
+        C = g.mixc(C, tuple(min(1, c * 1.6 + 0.02) for c in col), g.math("MULTIPLY", g.math("MAXIMUM", h, 0.0), amt * 3))
+        C = g.mixc(C, tuple(c * 0.6 for c in col), g.math("MULTIPLY", g.math("MAXIMUM", g.math("MULTIPLY", h, -1.0), 0.0), amt * 3))
+    # slub: warp-yarn thickness variation = vertical streaks (iconic on denim at any distance)
+    if spec.get("slub"):
+        sn = g.node("ShaderNodeTexNoise")
+        sn.inputs["Scale"].default_value = 1.0
+        sn.inputs["Detail"].default_value = 1.0
+        L.new(mapped(1 / 0.0025, 1 / 0.06), sn.inputs["Vector"])
+        sfac = g.maprange(sn.outputs["Fac"], 0.5, 0.75, 0.0, spec["slub"] * 3)
+        C = g.mixc(C, tuple(min(1, c * 2.4 + 0.05) for c in col), sfac)
+    # large-scale tone variation (dye lot, wear)
+    lz = g.node("ShaderNodeTexNoise")
+    lz.inputs["Scale"].default_value = 5.0
+    lz.inputs["Detail"].default_value = 3.0
+    L.new(g.node("ShaderNodeTexCoord").outputs["Object"], lz.inputs["Vector"])
+    C = g.mixc(C, lz.outputs["Color"], 0.08, blend="OVERLAY")
     if spec.get("wash"):
-        # denim wash: lighter on forward-facing areas with patchy noise (thighs, knees)
-        sep = _n(nt, "ShaderNodeSeparateXYZ", (-700, 700))
-        L.new(tc.outputs["Normal"], sep.inputs[0])      # object space: wash stays put on turntables
-        fr = _n(nt, "ShaderNodeMapRange", (-500, 700))
-        fr.inputs["From Min"].default_value = -0.2
-        fr.inputs["From Max"].default_value = -0.9
-        L.new(sep.outputs["Y"], fr.inputs["Value"])
-        wn = _n(nt, "ShaderNodeTexNoise", (-500, 900))
+        # denim wash: lighter on front thighs/seat (object-space normal stays put on a turntable)
+        sep = g.node("ShaderNodeSeparateXYZ")
+        L.new(g.node("ShaderNodeTexCoord").outputs["Normal"], sep.inputs[0])
+        wn = g.node("ShaderNodeTexNoise")
         wn.inputs["Scale"].default_value = 3.0
-        L.new(tc.outputs["Object"], wn.inputs["Vector"])
-        m1 = _n(nt, "ShaderNodeMath", (-250, 800), operation="MULTIPLY")
-        L.new(fr.outputs["Result"], m1.inputs[0])
-        L.new(wn.outputs["Fac"], m1.inputs[1])
-        wash = _n(nt, "ShaderNodeMix", (300, 450), data_type="RGBA")
-        S(wash.inputs, "B").default_value = (0.045, 0.085, 0.17, 1)
-        m2 = _n(nt, "ShaderNodeMath", (0, 800), operation="MULTIPLY")
-        m2.inputs[1].default_value = 0.6
-        L.new(m1.outputs[0], m2.inputs[0])
-        L.new(m2.outputs[0], S(wash.inputs, "Factor"))
-        L.new(color_out, S(wash.inputs, "A"))
-        color_out = S(wash.outputs, "Result")
-    feats = features or {}
-    seam_h, thread_mask = _construction(nt, tc, feats, spec)
-    if thread_mask is not None:
-        tcol = feats.get("thread", spec.get("thread", None))
-        if tcol:
-            tm = _n(nt, "ShaderNodeMix", (500, 450), data_type="RGBA")
-            S(tm.inputs, "B").default_value = (*tcol, 1)
-            L.new(thread_mask, S(tm.inputs, "Factor"))
-            L.new(color_out, S(tm.inputs, "A"))
-            color_out = S(tm.outputs, "Result")
-    L.new(color_out, b.inputs["Base Color"])
-    # bump: weave + hem coverstitch groove
-    nrm = None
-    if height is not None:
-        bump = _n(nt, "ShaderNodeBump", (300, -300))
-        bump.inputs["Strength"].default_value = {"rib": 0.35, "twill": 0.3, "grain": 0.35, "knit": 0.07}.get(st, 0.12)
+        L.new(g.node("ShaderNodeTexCoord").outputs["Object"], wn.inputs["Vector"])
+        fr = g.maprange(sep.outputs["Y"], -0.2, -0.9, 0.0, 1.0)
+        C = g.mixc(C, (0.05, 0.095, 0.19), g.math("MULTIPLY", g.math("MULTIPLY", fr, wn.outputs["Fac"]), 0.55))
+    # fold-scale curvature: valleys darker (cavity), denim ridges abrade, spandex whitens over curves
+    cv = g.attr("convex")
+    cav = g.maprange(cv, -1.0, 0.0, 0.62, 1.0)
+    C = g.mixc(C, (0, 0, 0), g.math("SUBTRACT", 1.0, cav))
+    if spec.get("abrade"):
+        ridge = g.maprange(cv, 0.15, 0.9, 0.0, spec["abrade"])
+        C = g.mixc(C, (0.12, 0.2, 0.32), ridge)
+    if spec.get("stretch_white"):
+        ridge = g.maprange(cv, 0.05, 0.6, 0.0, spec["stretch_white"])
+        C = g.mixc(C, tuple(min(1, c * 2.5 + 0.06) for c in col), ridge)
+    if spec.get("edge_wear"):
+        ridge = g.maprange(cv, 0.3, 1.0, 0.0, spec["edge_wear"])
+        C = g.mixc(C, tuple(min(1, c * 3 + 0.05) for c in col), ridge)
+    # construction: seams, hems, topstitch
+    groove, ridge_h, thread, fade = _construction(g, P if grain else None, feats, spec)
+    if fade is not None and spec.get("seam_fade"):
+        C = g.mixc(C, (0.1, 0.17, 0.3), g.math("MULTIPLY", fade, spec["seam_fade"]))
+    if thread is not None:
+        tcol = feats.get("thread", spec.get("thread", tuple(c * 0.8 for c in col)))
+        C = g.mixc(C, tuple(tcol), thread)
+        rough_t = g.mixc((spec["rough"],) * 3, (0.55, 0.55, 0.55), thread)
+        L.new(rough_t, b.inputs["Roughness"])
+    L.new(C, b.inputs["Base Color"])
+    # displacement (true) + bump (fine)
+    parts = []
+    for s_, k in disp_parts:
+        parts.append(g.math("MULTIPLY", s_, k))
+    if groove is not None:
+        parts.append(g.math("MULTIPLY", groove, -0.0006))
+    if ridge_h is not None:
+        parts.append(g.math("MULTIPLY", ridge_h, 0.0003))
+    if thread is not None:
+        parts.append(g.math("MULTIPLY", thread, 0.00022))
+    if parts:
+        acc = parts[0]
+        for p_ in parts[1:]:
+            acc = g.math("ADD", acc, p_)
+        dn = g.node("ShaderNodeDisplacement")
+        dn.inputs["Midlevel"].default_value = 0.0
+        dn.inputs["Scale"].default_value = 1.0
+        L.new(acc, dn.inputs["Height"])
+        L.new(dn.outputs["Displacement"], out.inputs["Displacement"])
+        # BUMP renders the displacement height as shading (cheap); BOTH (true displacement) is for
+        # close-ups only -- with hair in the scene it exhausted 7 GB on full-body sheets
+        meth = "BOTH" if feats.get("true_displacement") else "BUMP"
+        try:
+            mat.displacement_method = meth
+        except (AttributeError, TypeError):
+            try:
+                mat.cycles.displacement_method = meth
+            except AttributeError:
+                pass
+    if fine_h is not None:
+        bump = g.node("ShaderNodeBump")
+        bump.inputs["Strength"].default_value = {"rib": 0.4, "twill": 0.15, "grain": 0.4, "knit": 0.18,
+                                                 "plain": 0.25}.get(st, 0.12)
         bump.inputs["Distance"].default_value = pitch * 0.25
-        L.new(height, bump.inputs["Height"])
-        nrm = bump.outputs["Normal"]
-    hem = _n(nt, "ShaderNodeAttribute", (-900, -600), attribute_name="hem_dist")
-    groove = _n(nt, "ShaderNodeMapRange", (-600, -600), interpolation_type="SMOOTHSTEP")
-    # turned hem: a soft ridge 0..1.8 cm then a stitched groove at ~1.9 cm
-    groove.inputs["From Min"].default_value = 0.0175
-    groove.inputs["From Max"].default_value = 0.0195
-    pulse = _n(nt, "ShaderNodeMath", (-400, -600), operation="PINGPONG")
-    pulse.inputs[1].default_value = 0.5
-    L.new(hem.outputs["Fac"], groove.inputs["Value"])
-    L.new(groove.outputs["Result"], pulse.inputs[0])
-    hb = _n(nt, "ShaderNodeBump", (100, -600))
-    hb.inputs["Strength"].default_value = 0.6
-    hb.inputs["Distance"].default_value = 0.0006
-    hb.invert = True
-    L.new(pulse.outputs[0], hb.inputs["Height"])
-    if seam_h is not None:
-        sb = _n(nt, "ShaderNodeBump", (-100, -800))
-        sb.inputs["Strength"].default_value = 0.8
-        sb.inputs["Distance"].default_value = 0.0008
-        L.new(seam_h, sb.inputs["Height"])
-        if nrm is not None:
-            L.new(nrm, sb.inputs["Normal"])
-        nrm = sb.outputs["Normal"]
-    if nrm is not None:
-        L.new(nrm, hb.inputs["Normal"])
-    L.new(hb.outputs["Normal"], b.inputs["Normal"])
+        L.new(fine_h, bump.inputs["Height"])
+        L.new(bump.outputs["Normal"], b.inputs["Normal"])
     if spec.get("alpha") and st != "lace":
-        lw = _n(nt, "ShaderNodeLayerWeight", (-600, -900))
+        lw = g.node("ShaderNodeLayerWeight")
         lw.inputs["Blend"].default_value = 0.35
-        am = _n(nt, "ShaderNodeMapRange", (-350, -900))
-        am.inputs["To Min"].default_value = 0.45
-        am.inputs["To Max"].default_value = 0.98
-        L.new(lw.outputs["Facing"], am.inputs["Value"])
-        L.new(am.outputs["Result"], b.inputs["Alpha"])
+        L.new(g.maprange(lw.outputs["Facing"], 0.0, 1.0, 0.45, 0.98), b.inputs["Alpha"])
     L.new(b.outputs[0], out.inputs[0])
     return mat
 
 
-def _construction(nt, tc, feats, spec):
-    """Seams (grooves) and topstitching (raised dashed thread) from per-vertex SDF attributes written
-    by clothing.garment: side_sdf, centre_sdf, fly_sdf, pocket_sdf, yoke_sdf, waist_dist."""
-    L = nt.links
-    if not feats:
-        return None, None
-    heights, threads = [], []
-    # dash pattern along any direction: stripes on a diagonal object-space coordinate
-    dsum = _n(nt, "ShaderNodeVectorMath", (-1400, -1400), operation="DOT_PRODUCT")
-    dsum.inputs[1].default_value = (0.577, 0.577, 0.577)
-    L.new(tc.outputs["Object"], dsum.inputs[0])
-    dash = _n(nt, "ShaderNodeMath", (-1200, -1400), operation="SINE")
-    dm = _n(nt, "ShaderNodeMath", (-1300, -1400), operation="MULTIPLY")
-    dm.inputs[1].default_value = 6.2832 / 0.0032
-    L.new(dsum.outputs["Value"], dm.inputs[0])
-    L.new(dm.outputs[0], dash.inputs[0])
-    dgt = _n(nt, "ShaderNodeMath", (-1100, -1400), operation="GREATER_THAN")
-    dgt.inputs[1].default_value = -0.3
-    L.new(dash.outputs[0], dgt.inputs[0])
+def _construction(g, P, feats, spec):
+    """Seams and hems from attributes. Returns (groove, ridge, thread, seam_fade) sockets or None.
 
-    def band(src, centre, half, y0):
-        """1 within `half` of value `centre` of the attribute, smooth falloff."""
-        sub = _n(nt, "ShaderNodeMath", (-1100, y0), operation="SUBTRACT")
-        sub.inputs[1].default_value = centre
-        L.new(src, sub.inputs[0])
-        ab = _n(nt, "ShaderNodeMath", (-950, y0), operation="ABSOLUTE")
-        L.new(sub.outputs[0], ab.inputs[0])
-        mr = _n(nt, "ShaderNodeMapRange", (-800, y0), interpolation_type="SMOOTHSTEP")
-        mr.inputs["From Min"].default_value = half
-        mr.inputs["From Max"].default_value = half * 2.2
-        mr.inputs["To Min"].default_value = 1.0
-        mr.inputs["To Max"].default_value = 0.0
-        L.new(ab.outputs[0], mr.inputs["Value"])
-        return mr.outputs["Result"]
+    feats["seams"]: {attr: style}; styles: overlock (knit tees: gutter + allowance ridge),
+      felled (denim: gutter + double topstitch), flatlock (activewear: flat raised stitch band
+      both sides), plain (gutter only).
+    feats["hem"]: (width, style[, extra distances]); styles: coverstitch (twin needle), single,
+      blind, binding (zig-zag on an elastic edge), edge_stitch (bands: stitches at given distances).
+    feats["waistband"]: width of the sewn-on waistband (seam where it joins).
+    """
+    L = g.L
+    grooves, ridges, threads, fades = [], [], [], []
+    # stitch dashes along any seam direction: product of two sines on the grain (3.3 mm stitch length)
+    if P is not None:
+        sep = g.node("ShaderNodeSeparateXYZ")
+        L.new(P, sep.inputs[0])
+        k = 6.2832 / 0.0033
+        su = g.math("SINE", g.math("MULTIPLY", sep.outputs["X"], k))
+        sv = g.math("SINE", g.math("MULTIPLY", sep.outputs["Y"], k))
+        dash = g.math("GREATER_THAN", g.math("MULTIPLY", su, sv), -0.25)
+    else:
+        ob = g.node("ShaderNodeTexCoord").outputs["Object"]
+        dp = g.node("ShaderNodeVectorMath", operation="DOT_PRODUCT")
+        dp.inputs[1].default_value = (0.577, 0.577, 0.577)
+        L.new(ob, dp.inputs[0])
+        dash = g.math("GREATER_THAN", g.math("SINE", g.math("MULTIPLY", dp.outputs["Value"], 6.2832 / 0.0033)), -0.3)
 
-    def seam(attr, y0, topstitch=(0.006,), at=0.0):
-        a = _n(nt, "ShaderNodeAttribute", (-1300, y0), attribute_name=attr)
-        heights.append(band(a.outputs["Fac"], at, 0.0005, y0))
-        for k, off in enumerate(topstitch):
-            t = band(a.outputs["Fac"], at + off, 0.00035, y0 - 120 * (k + 1))
-            md = _n(nt, "ShaderNodeMath", (-650, y0 - 120 * (k + 1)), operation="MULTIPLY")
-            L.new(t, md.inputs[0])
-            L.new(dgt.outputs[0], md.inputs[1])
-            threads.append(md.outputs[0])
+    def stitch_line(src, at):
+        threads.append(g.math("MULTIPLY", g.band(src, at, 0.00035), dash))
 
-    y0 = -1600
+    hem = feats.get("hem")
+    if hem:
+        w, style = hem[0], hem[1]
+        hd = g.attr("hem_dist")
+        if style == "coverstitch":
+            stitch_line(hd, max(w - 0.0062, 0.002))
+            stitch_line(hd, max(w - 0.0002, 0.003))
+            grooves.append(g.math("MULTIPLY", g.band(hd, max(w - 0.0032, 0.002), 0.0012), 0.35))
+        elif style == "single":
+            stitch_line(hd, max(w - 0.003, 0.002))
+            grooves.append(g.band(hd, w, 0.0005))
+        elif style == "blind":
+            grooves.append(g.math("MULTIPLY", g.band(hd, w, 0.0006), 0.5))
+        elif style == "binding":
+            # zig-zag: dashes on two close lines read as a zig-zag at render scale
+            stitch_line(hd, 0.0035)
+            stitch_line(hd, 0.0055)
+        elif style == "edge_stitch":
+            for d in (hem[2] if len(hem) > 2 else [0.004]):
+                stitch_line(hd, d)
+        if spec.get("seam_fade") and w > 0:
+            fades.append(g.band(hd, 0.0, 0.003))           # roping/fade on the hem fold
     if feats.get("waistband"):
-        wb = float(feats["waistband"])
-        seam("waist_dist", y0, topstitch=(-0.006,), at=wb)
-        y0 -= 400
-        a = _n(nt, "ShaderNodeAttribute", (-1300, y0), attribute_name="waist_dist")
-        t = band(a.outputs["Fac"], 0.006, 0.00035, y0)
-        md = _n(nt, "ShaderNodeMath", (-650, y0), operation="MULTIPLY")
-        L.new(t, md.inputs[0])
-        L.new(dgt.outputs[0], md.inputs[1])
-        threads.append(md.outputs[0])
-        y0 -= 300
-    double = (0.0035, 0.0095) if spec.get("structure") == "twill" else (0.004,)
-    for attr in ("side_sdf", "centre_sdf", "fly_sdf", "pocket_sdf", "yoke_sdf"):
-        if attr == "side_sdf" or feats.get({"fly_sdf": "fly", "pocket_sdf": "back_pockets", "yoke_sdf": "back_pockets"}.get(attr, "x"), attr == "centre_sdf" and (feats.get("fly") or feats.get("waistband"))):
-            seam(attr, y0, topstitch=double if attr != "side_sdf" else (0.004,))
-            y0 -= 450
-
-    def total(socks, y):
-        acc = socks[0]
-        for s in socks[1:]:
-            mx = _n(nt, "ShaderNodeMath", (-400, y), operation="MAXIMUM")
-            L.new(acc, mx.inputs[0])
-            L.new(s, mx.inputs[1])
-            acc = mx.outputs[0]
-        return acc
-
-    groove = total(heights, -1600) if heights else None
-    thread = total(threads, -2200) if threads else None
-    h = None
-    if groove is not None:
-        neg = _n(nt, "ShaderNodeMath", (-250, -1600), operation="MULTIPLY")
-        neg.inputs[1].default_value = -1.0
-        L.new(groove, neg.inputs[0])
-        h = neg.outputs[0]
-    if thread is not None:
-        th = _n(nt, "ShaderNodeMath", (-250, -2200), operation="MULTIPLY")
-        th.inputs[1].default_value = 0.6
-        L.new(thread, th.inputs[0])
-        if h is not None:
-            ad = _n(nt, "ShaderNodeMath", (-100, -1900), operation="ADD")
-            L.new(h, ad.inputs[0])
-            L.new(th.outputs[0], ad.inputs[1])
-            h = ad.outputs[0]
+        wd = g.attr("waist_dist")
+        grooves.append(g.band(wd, float(feats["waistband"]), 0.0006))
+    for attr, style in (feats.get("seams") or {}).items():
+        sdf = g.attr(attr)
+        if style == "overlock":
+            grooves.append(g.band(sdf, 0.0, 0.0005))
+            ridges.append(g.math("MULTIPLY", g.band(g.math("ABSOLUTE", sdf), 0.0028, 0.0012), 1.0))
+        elif style == "felled":
+            grooves.append(g.band(sdf, 0.0, 0.0005))
+            ridges.append(g.math("MULTIPLY", g.band(sdf, 0.006, 0.003), 0.7))
+            stitch_line(sdf, 0.0035)
+            stitch_line(sdf, 0.0095)
+            fades.append(g.band(sdf, 0.006, 0.004))
+        elif style == "flatlock":
+            flat = g.band(g.math("ABSOLUTE", sdf), 0.0, 0.0022)
+            ridges.append(g.math("MULTIPLY", flat, 0.6))
+            threads.append(g.math("MULTIPLY", flat, g.math("MULTIPLY", dash, 0.85)))
+        elif style == "topstitch":
+            grooves.append(g.band(sdf, 0.0, 0.0005))
+            stitch_line(sdf, 0.0035)
+            stitch_line(sdf, 0.0095)
         else:
-            h = th.outputs[0]
-    return h, thread
+            grooves.append(g.band(sdf, 0.0, 0.0005))
+    groove = g.maxall(grooves) if grooves else None
+    ridge = g.maxall(ridges) if ridges else None
+    thread = g.math("MINIMUM", g.maxall(threads), 1.0) if threads else None
+    fade = g.maxall(fades) if fades else None
+    return groove, ridge, thread, fade
 
 
 @command()

@@ -50,7 +50,11 @@ Skin, eyes, brows (see `references/face_study.md` §4–§9):
 Read `references/clothing_study.md` first (fit/ease, folds, fabrics, every garment category, the lessons table in §9).
 - `body_measure` → `garment(kind, fit, fabric, color, path, params)` → `garment_check` → `present_views`.
 - Fitted/compression garments: offset shell with **level-set hems** (smooth isoline cuts), Solidify outward, Subdivision. Looser fits bridge body concavities (no navel/crotch suck-in), sleeves flare, and `path="drape"` simulates with fabric surplus (negative shrink) for real folds.
-- Construction details are data: seams, J-fly, back pockets, yoke, waistband and golden topstitching come from per-vertex signed distance fields; tees get a sewn rib collar.
+- Construction details are data (`construction.py`): a `grain` UV (u around the body, v along it, metres) orients the weave; per-vertex signed fields give every seam for the garment type (side and shoulder seams, set-in or dropped armscye, underarm, in/outseams, rises, J-fly, scoop and back pockets, yoke), rendered as gutters, seam-allowance ridges and dashed topstitching (overlock, felled, flatlock, coverstitch hems, bound edges).
+- Folds are physical, not noise: drape folds where fabric stands off the body (coherent tubes across the grain), tension folds from stress points, compression folds at knees, hems and elbows. Loose tops hang from the bust and shoulder blades (hang envelope).
+- Thickness is real: about 0.6–1.1 mm per ply, doubled at turned hems. Collars, waistbands, underbands and cuffs are separate sewn-on pieces; jeans get belt loops, a button and rivets.
+- Layers resolve against everything already worn (ray cast along the body normal, feathered). Tops drape over a smoothed bra proxy, and the skin underneath is masked.
+- Seam relief renders as bump by default; `features={"true_displacement": True}` is for close-ups (with hair, true displacement ran out of memory on full-body sheets).
 - `shoes(style=sneaker|runner|boot|flat|slide)`: foot-derived last with a bridged toe box, midsole with heel drop and toe spring, treaded outsole, laces.
 - Gates: penetration < 0.5 %, hem p95 turn < 25°, thickness present, no stray geometry (> 8 cm from the body).
 - Layer inner → outer: underwear/swim → base → bottoms → tops → shoes.

@@ -641,7 +641,10 @@ def garment(body: str, kind: str, name: Optional[str] = None, fit: Optional[str]
     socks, bodysuit. fit: compression|fitted|regular|relaxed|oversized. path: fitted (offset shell,
     level-set hems) | drape (cloth sim with fabric surplus). fabric: jersey, rib, cotton_knit, spandex,
     swim, sheer, denim, twill, satin, canvas, leather, lace, rubber. params: hem/sleeve/neck_front/
-    rise/inseam/leg_rise/extra_ease/bridge_iters/shrink/collar/features (waistband, fly, back_pockets)."""
+    rise/inseam/leg_rise/extra_ease/bridge_iters/shrink/collar/hem_width/drop_shoulder/hang/folds/
+    hardware/proxy/features (waistband, fly, front_pockets, back_pockets, true_displacement).
+    Built with grain UVs, seams for the garment type, physical folds, real thickness (double at
+    hems), sewn-on bands and hardware; resolved against garments already worn."""
     return _txt(_call("garment", body=body, kind=kind, name=name, fit=fit, fabric=fabric, color=color,
                       path=path, params=params))
 
