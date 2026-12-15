@@ -172,5 +172,60 @@
   "validation": "longsleeve fitted weft p50 1.32 -> 1.00 (whole length), hem gap 13.7 -> 1.9 mm, ellipse 1.69 -> 1.08; tee 1.14 -> 1.00",
   "confidence": "confirmed (A/B)",
   "status": "validated on tee + longsleeve"
+ },
+ {
+  "id": "F012",
+  "symptom": "cap top not on the shoulder seam (sleeve twist, front-shoulder fold)",
+  "categories": [
+   "set-in sleeves"
+  ],
+  "root_cause": "HYPOTHESIS: symmetric cap halves sewn to unequal front/back armholes",
+  "repro": "tee regular",
+  "failed_fixes": [],
+  "fix": "asymmetric cap: top shifted so each half matches its armhole (+ optional pitch)",
+  "prevention": "draft_top cap_halves bisection",
+  "validation": "metrics unchanged (crease 13.8 vs 12.9, pitch +-1.2 cm no effect) -> hypothesis NOT supported as cause of the fold; kept as correct drafting practice",
+  "confidence": "low impact",
+  "status": "kept (correctness), fold cause still open"
+ },
+ {
+  "id": "E001",
+  "symptom": "experiment: is the upper-sleeve lengthwise stretch (warp 1.3) caused by gravity/mass calibration or settle time?",
+  "categories": [
+   "simulation"
+  ],
+  "root_cause": "NO: mass x0.2, stiffness x3, frames 70/120/170 leave upper warp at 1.24-1.33; it tracks cap height (s7: 1.49 @3.6cm, 1.12 @4.9cm, 1.06 @6.2cm)",
+  "repro": "r7 s10/s11",
+  "failed_fixes": [
+   "mass_scale 0.2",
+   "stiff_scale 3",
+   "frames 120/170"
+  ],
+  "fix": "cap target 5.6 cm (regular)",
+  "prevention": "tune cap target, not physics",
+  "validation": "see s7 table",
+  "confidence": "supported",
+  "status": "documented"
+ },
+ {
+  "id": "F013",
+  "symptom": "crew collar standing off the neck (30-35 mm), wings at the side-neck points",
+  "categories": [
+   "tee",
+   "longsleeve",
+   "sweatshirt"
+  ],
+  "root_cause": "(1) collar was a duplicated strip of the garment (no rib tension); (2) side-neck point at the trapezius inflection +4 mm (x 0.08) while the neck base is at x 0.056 -> neckline 2 cm off the neck at the sides",
+  "repro": "tee regular; garment_audit neck opening stand-off",
+  "failed_fixes": [
+   "sewn rib collar 0.86 alone (stand-off worse 13.4 mm)",
+   "+rib tension x5 alone (14.6 mm)",
+   "neckline from mid-neck girth/2pi (tee rode up over the chin: side-neck z measured on the neck, +8 cm)"
+  ],
+  "fix": "sewn rib collar cut at 86 % (jersey) / 90 % of the neckline, rib tension group x5, neckline half-width = neck base x-extent + 2 mm; side-neck z by profile inflection",
+  "prevention": "measure neck base, never a fixed x; audit neck opening stand-off",
+  "validation": "neck opening stand-off median 14.6 -> 7.8 mm; clay close-up shows hugging rib",
+  "confidence": "confirmed (sweep s12-s15)",
+  "status": "validated on tee"
  }
 ]

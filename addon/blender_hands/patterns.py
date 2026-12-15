@@ -410,13 +410,27 @@ def _measures(B):
     g["knee"] = B.girth(m["knee"], "leg", knee_side)
     g["ankle"] = B.girth(m["ankle"] + 0.03, "leg", knee_side)
     # side-neck point and shoulder line measured on the body (top of the trapezius), not assumed
-    nw = g["neck"] / 6 + 0.012
+    nw = g["neck"] / (2 * math.pi) + 0.008
 
     def top_at(x):
         sel = (np.abs(P[:, 0] - m["cx"] - x) < 0.005) & (P[:, 2] > m["armpit"]) & (P[:, 2] < m["neck"] + 0.04)
         sel |= (np.abs(P[:, 0] - m["cx"] + x) < 0.005) & (P[:, 2] > m["armpit"]) & (P[:, 2] < m["neck"] + 0.04)
         return float(P[sel, 2].max()) if sel.any() else g["shoulder_z"]
-    g["neck_side_z"] = top_at(nw)
+    # side-neck point = where the shoulder-top profile turns up into the neck (slope > 1), walking
+    # inward from the acromion. A fixed x either lands on the neck (top_z jumps 8 cm, tee rides up
+    # over the chin) or 2 cm out on the trapezius (collar stands off) - F013.
+    xs = np.arange(g["sh_x"], 0.02, -0.003)
+    zt = np.array([top_at(x) for x in xs])
+    i_n = len(xs) - 1
+    for i in range(1, len(xs)):
+        if (zt[i] - zt[i - 1]) / 0.003 > 1.0:
+            i_n = i - 1
+            break
+    g["neck_side_x"] = float(xs[i_n])
+    g["neck_side_z"] = float(zt[i_n])
+    # neck base half-width: x-extent of the neck slice just above the trapezius line
+    sl = (np.abs(P[:, 2] - (g["neck_side_z"] + 0.015)) < 0.004) & (np.abs(P[:, 0] - m["cx"]) < g["neck_side_x"] + 0.01)
+    g["neck_base_hx"] = float(np.abs(P[sl, 0] - m["cx"]).max()) if sl.any() else g["neck_side_x"] - 0.015
     g["shoulder_slope"] = max(0.008, g["neck_side_z"] - top_at(g["sh_x"]))
     return g
 
@@ -455,7 +469,7 @@ def draft_top(B, fit="regular", length="hip", sleeve="short", neck="crew", g=Non
 
 # A-pose cap heights (x height/1.65), from the round-7 cap sweep (s7): 0.05 balances the deltoid
 # (upper-sleeve warp strain ~1.1) against armhole depth (sleeve hike, crease share, underarm strain)
-CAP_TARGET = {"fitted": 0.055, "regular": 0.05, "relaxed": 0.045, "oversized": 0.03}
+CAP_TARGET = {"fitted": 0.06, "regular": 0.056, "relaxed": 0.05, "oversized": 0.03}
 
 
 def _draft_top(B, fit="regular", length="hip", sleeve="short", neck="crew", g=None, split_neck=False,
@@ -472,7 +486,11 @@ def _draft_top(B, fit="regular", length="hip", sleeve="short", neck="crew", g=No
     drop = {"fitted": -0.008, "regular": -0.004, "relaxed": 0.03, "oversized": 0.06}[fit]  # set-in seam at the acromion
     drop = o.get("shoulder_drop", drop)
     sw = g["sh_x"] + drop                            # half shoulder width (dropped for loose fits)
-    nw = g["neck"] / 6 + 0.012
+    # side-neck point just outside the neck base (girth/2pi + clearance); neck/6+1.2 cm (a woven
+    # bodice-block rule) put it ~1.8 cm off the neck and the collar stood off at the sides (F013)
+    # side-neck point on the neck base (+2 mm): with the trapezius inflection (+0.4 cm) the collar
+    # stood off 1.5 cm at the sides; neck-base width hugs (collar sweep s15, F013)
+    nw = o.get("neck_halfwidth", g["neck_base_hx"] + 0.002)
     top_z = g["neck_side_z"] + 0.004               # side-neck point sits on the trapezius
     hem_z = {"crop": m["waist"] - 0.02, "waist": m["waist"] - 0.06,
              "hip": m["crotch"] + 0.36 * (m["waist"] - m["crotch"]),
@@ -589,14 +607,40 @@ def _draft_top(B, fit="regular", length="hip", sleeve="short", neck="crew", g=No
     lo = hi = ch
     # sleeve outline: hem (full), underarm_R, cap_R, cap_L, underarm_L
     mir = lambda p: np.c_[-p[:, 0], p[:, 1]]
+    # PITCH / asymmetric cap: front and back armholes differ (front scooped, back longer & straighter),
+    # so the cap top is moved sideways (delta) until each cap half matches its own armhole. A symmetric
+    # cap put the cap top off the shoulder seam (twist + front-shoulder fold, F012). o["pitch"] adds a
+    # forward/back shift (m) for arms that hang forward.
+    fA = polylen(front.seg("armhole_R"))
+    bA = polylen(back.seg("armhole_R"))
+    y0, yt = L_sl - ch, L_sl
+
+    def cap_halves(dl):
+        cR = bezier((sw2, y0), (dl + (sw2 - dl) * 0.62, y0 + ch * 0.12), (dl + (sw2 - dl) * 0.42, yt), (dl, yt), 20)
+        wl = sw2 + dl
+        cL = bezier((dl, yt), (dl - wl * 0.42, yt), (dl - wl * 0.62, y0 + ch * 0.12), (-sw2, y0), 20)
+        return cR, cL
+    lo_d, hi_d = -0.6 * sw2, 0.6 * sw2
+    target = fA / (fA + bA)
+    for _ in range(30):
+        dl = 0.5 * (lo_d + hi_d)
+        cR, cL = cap_halves(dl)
+        fr_ = polylen(cR) / (polylen(cR) + polylen(cL))
+        if fr_ > target:
+            lo_d = dl            # front half too long -> move top toward the front (+u)
+        else:
+            hi_d = dl
+    dl = 0.5 * (lo_d + hi_d) + o.get("pitch", 0.0)
+    capR_, capL_ = cap_halves(dl)
     segs = [("hem", np.r_[mir(half[0][1])[::-1], half[0][1][1:]]),
-            ("underarm_R", half[1][1]), ("cap_R", half[2][1]),
-            ("cap_L", mir(half[2][1])[::-1]), ("underarm_L", mir(half[1][1])[::-1])]
+            ("underarm_R", half[1][1]), ("cap_R", capR_),
+            ("cap_L", capL_), ("underarm_L", mir(half[1][1])[::-1])]
     sleeves = [Panel("sleeve_L", segs), Panel("sleeve_R", [(n, p.copy()) for n, p in segs])]
     info = {"hem_z": hem_z, "top_z": top_z, "L": Lb, "L_front": L_front, "L_back": L_back, "half_width": hw, "sleeve_len": L_sl,
             "cap_height": 0.5 * (lo + hi), "armhole": arm_len, "fit": fit,
             "sleeve_bicep": 2 * sw2, "sleeve_hem": 2 * float(np.abs(half[0][1][:, 0]).max()),
-            "cap_len": 2 * polylen(half[2][1]), "shoulder_x": sw, "_arm_girth": AG}
+            "cap_len": polylen(capR_) + polylen(capL_), "shoulder_x": sw, "_arm_girth": AG,
+            "cap_top_shift": dl, "armhole_front": fA, "armhole_back": bA}
     return [front, back] + sleeves, info
 
 
@@ -688,14 +732,12 @@ def arrange_top(B, panels, info, gap=0.03):
         # arm cylinder over ~7 cm. Seam edges start sewn and nothing starts stretched or compressed.
         def loft_map(V, side=side, panel=panel, cyl=sleeve_map, C=C):
             Q = cyl(V)
-            capR = panel.seg("cap_R")                      # (sw2, L-ch) -> (0, L), u>0 = front
-            ca = np.r_[0, np.cumsum(np.linalg.norm(np.diff(capR, axis=0), axis=1))]
-            Lc = ca[-1]
-            o = np.argsort(capR[:, 0])
-            capy = lambda u: np.interp(np.abs(u), capR[o, 0], capR[o, 1])
-            s_from_corner = lambda u: np.interp(np.abs(u), capR[o, 0], ca[o])   # 0 at corner, Lc at top
+            cap = np.r_[panel.seg("cap_R"), panel.seg("cap_L")[1:]]   # front corner -> top -> back corner
+            ca = np.r_[0, np.cumsum(np.linalg.norm(np.diff(cap, axis=0), axis=1))]
+            o = np.argsort(cap[:, 0])                       # u decreases along the cap
+            capy = lambda u: np.interp(u, cap[o, 0], cap[o, 1])
             u, v = V[:, 0], V[:, 1]
-            g = np.where(u >= 0, s_from_corner(u) / (2 * Lc), 1 - s_from_corner(u) / (2 * Lc))
+            g = np.interp(u, cap[o, 0], ca[o]) / ca[-1]     # 0 at the front corner, 1 at the back
             fr = front.place(front.seg("armhole_R")); fl = front.place(front.seg("armhole_L"))
             br = back.place(back.seg("armhole_R")); bl = back.place(back.seg("armhole_L"))
             fa = fr if np.sign(fr[:, 0].mean() - cx) == side else fl
@@ -845,7 +887,7 @@ def build_garment(name, panels, seams, B, h=0.012, seed=1, attach=None):
 
 
 def sew_simulate(ob, B, mech, frames=115, sew_frames=55, collider_obj=None, quality=10, pin_idx=None,
-                 callback=None):
+                 callback=None, mass_scale=1.0, stiff_scale=1.0, stiff_group=None):
     """Sewing-spring cloth simulation: gravity off while the seams close, then on to settle."""
     sc = bpy.context.scene
     gsm, ten, comp, shear, bend, fric, damp, thick, kind = mech
@@ -861,12 +903,18 @@ def sew_simulate(ob, B, mech, frames=115, sew_frames=55, collider_obj=None, qual
     area = sum(p.area for p in ob.data.polygons)
     # Blender's cloth presets are calibrated per vertex at ~1 cm resolution (cotton: 0.3, 15, 0.5);
     # scale mass with areal density relative to a 160 g/m^2 jersey
-    s.mass = 0.15 * gsm / 160.0
-    s.tension_stiffness = ten
-    s.compression_stiffness = comp
-    s.shear_stiffness = shear
+    s.mass = 0.15 * gsm / 160.0 * mass_scale
+    s.tension_stiffness = ten * stiff_scale
+    s.compression_stiffness = comp * stiff_scale
+    s.shear_stiffness = shear * stiff_scale
     s.bending_stiffness = bend
     s.bending_model = "ANGULAR"
+    if stiff_group:
+        # per-region tension (e.g. elastic rib collar recovering on a jersey body): weight 1 -> max
+        gname, mult = stiff_group
+        s.vertex_group_structural_stiffness = gname
+        s.tension_stiffness_max = ten * stiff_scale * mult
+        s.compression_stiffness_max = comp * stiff_scale * mult
     s.tension_damping = damp
     s.compression_damping = damp
     s.shear_damping = damp

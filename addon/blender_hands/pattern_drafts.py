@@ -294,6 +294,59 @@ def _kangaroo_pocket(ob, B, fabric, color, name):
                     stitch=(0.004,))
 
 
+def draft_collar(front, back, ratio=0.86, width=0.018):
+    """Crew-neck rib collar: a strip cut shorter than the neckline (rib is stretched onto it, which
+    pulls the neckline in against the neck - the old duplicated band had no tension, F013)."""
+    from .patterns import Panel
+    Lf = PT.polylen(front.seg("neck")) * ratio
+    Lb = PT.polylen(back.seg("neck")) * ratio
+    Lc = Lf + Lb
+    segs = [("neckF", np.array([[0.0, 0.0], [Lf, 0.0]])), ("neckB", np.array([[Lf, 0.0], [Lc, 0.0]])),
+            ("endB", np.array([[Lc, 0.0], [Lc, width]])), ("fold", np.array([[Lc, width], [0.0, width]])),
+            ("endA", np.array([[0.0, width], [0.0, 0.0]]))]
+    P = Panel("collar", segs)
+    P.meta = {"Lf": Lf, "Lc": Lc, "w": width}
+    return P
+
+
+def arrange_collar(B, collar, front, back):
+    m = B.m
+    fn = front.place(front.seg("neck"))            # +x side neck -> CF -> -x side neck
+    bn = back.place(back.seg("neck"))              # +x side neck -> CB -> -x side neck
+    loop = np.r_[fn, bn[::-1][1:]]                 # around the neck, ends back at the +x side neck
+    la = np.r_[0, np.cumsum(np.linalg.norm(np.diff(loop, axis=0), axis=1))]
+    lf = la[len(fn) - 1] / la[-1]
+    c_xy = loop[:, :2].mean(0)
+    Lf, Lc = collar.meta["Lf"], collar.meta["Lc"]
+
+    def f(V):
+        x, y = V[:, 0], V[:, 1]
+        # front part of the strip -> front neckline, back part -> back neckline (by fraction)
+        g = np.where(x <= Lf, x / Lf * lf, lf + (x - Lf) / (Lc - Lf) * (1 - lf))
+        A = np.c_[[np.interp(g * la[-1], la, loop[:, k]) for k in range(3)]].T
+        rad = A[:, :2] - c_xy
+        rad /= np.linalg.norm(rad, axis=1, keepdims=True) + 1e-9
+        d = np.c_[-rad * 0.25, np.ones(len(V))]
+        d /= np.linalg.norm(d, axis=1, keepdims=True)
+        return A + d * y[:, None] + np.c_[rad * 0.002, np.zeros(len(V))]
+    collar.place = f
+
+
+def _collar_finish(ob, k, color, name):
+    """Collar faces get the rib material and double (folded) thickness; no hem stitch on the fold."""
+    me = ob.data
+    pid = np.array([d.value for d in me.attributes["panel"].data])
+    rib = FB.make_fabric(f"{name}_collar_rib", "rib", color, features={"grain": True})
+    me.materials.append(rib)
+    mi = len(me.materials) - 1
+    for poly in me.polygons:
+        if np.mean(pid[list(poly.vertices)] == k) > 0.5:
+            poly.material_index = mi
+    vg = ob.vertex_groups.get("hem_band")
+    if vg is not None:
+        vg.add([int(i) for i in np.nonzero(pid == k)[0]], 1.0, "REPLACE")
+
+
 def make_top(kind, B, fit, fabric, color, name, p):
     fabric = fabric or {"tee": "jersey", "longsleeve": "jersey", "sweatshirt": "fleece", "hoodie": "fleece"}[kind]
     sleeve = {"tee": "short", "longsleeve": "long", "sweatshirt": "long", "hoodie": "long"}[kind]
@@ -314,25 +367,45 @@ def make_top(kind, B, fit, fabric, color, name, p):
                   ("front", "neck_L", "hood_N", "neckF"), ("back", "neck_L", "hood_N", "neckB"),
                   ("hood_P", "crown", "hood_N", "crown")]
         attach.update({"hood_P": 0.06, "hood_N": 0.06})
+    sewn_collar = (not hood) and p.get("collar", "sewn") == "sewn"
+    if sewn_collar:
+        byn = {q.name: q for q in panels}
+        cw = {"tee": 0.018, "longsleeve": 0.016, "sweatshirt": 0.022}.get(kind, 0.018) * B.m["height"] / 1.65
+        col_p = draft_collar(byn["front"], byn["back"], ratio=p.get("collar_ratio", 0.86 if fabric == "jersey" else 0.9),
+                             width=cw)
+        arrange_collar(B, col_p, byn["front"], byn["back"])
+        panels.append(col_p)
+        seams += [("front", "neck", "collar", "neckF"), ("back", "neck", "collar", "neckB"),
+                  ("collar", "endA", "collar", "endB")]
     ob, data = PT.build_garment(name, panels, seams, B, h=p.get("h", 0.012), seed=p.get("seed", 1), attach=attach)
     fams = {"side_sdf": (("side", "shoulder"), [0]),       # front(+) | back: side + shoulder seams
             "armscye_sdf": (("armhole",), [0, 1]),          # bodice(+) | sleeve: set-in seam
             "underarm_sdf": (("underarm",), None)}          # closes the sleeve tube
     _mark_seams(ob, data, fams)
+    stiff_group = None
+    if sewn_collar:
+        k_col = len(panels) - 1
+        vg = ob.vertex_groups.new(name="rib_tension")
+        vg.add([int(i) for i in np.nonzero(data["pid"] == k_col)[0]], 1.0, "REPLACE")
+        stiff_group = ("rib_tension", p.get("rib_tension_mult", 5.0))
     col = _proxy_collider(B, tops=True)
     mech = PT.MECH[fabric]
     try:
-        sim = PT.sew_simulate(ob, B, mech, frames=p.get("frames", 70), collider_obj=col)
+        sim = PT.sew_simulate(ob, B, mech, frames=p.get("frames", 95), collider_obj=col,
+                              mass_scale=p.get("mass_scale", 1.0), stiff_scale=p.get("stiff_scale", 1.0),
+                              stiff_group=stiff_group)
     finally:
         _drop_collider(col)
     hem = (0.018, "coverstitch") if fabric in ("jersey",) else (0.0, "none")
-    bands = [("top", 0.018, 0.001, 0.0014, "rib", (0.0045, 0.0105))]
+    bands = [] if sewn_collar else [("top", 0.018, 0.001, 0.0014, "rib", (0.0045, 0.0105))]
     if kind in ("sweatshirt", "hoodie"):
         bands = [("bottom", 0.06, 0.0015, 0.0022, "rib", (0.004,)),
                  ("cuff_L", 0.055, 0.0013, 0.002, "rib", (0.004,)), ("cuff_R", 0.055, 0.0013, 0.002, "rib", (0.004,))]
-        if not hood:
+        if not hood and not sewn_collar:
             bands.insert(0, ("top", 0.02, 0.0012, 0.002, "rib", (0.004,)))
     finfo, X, hd = _finish(ob, B, data, fabric, PT.SHADER_OF[fabric], color, name, fams, hem, bands, mech=mech)
+    if sewn_collar:
+        _collar_finish(ob, len(panels) - 1, color, name)
     if kind == "hoodie" and p.get("pocket", True):
         finfo["parts"].append(_kangaroo_pocket(ob, B, fabric, color, name))
     import json as _json
