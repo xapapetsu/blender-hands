@@ -207,24 +207,28 @@ def make_fabric(name, kind, color=None, features=None):
         L.new(P, v.inputs["Vector"])
         L.new(g.maprange(v.outputs["Distance"], 0.04, 0.08, 1.0, 0.0), b.inputs["Alpha"])
         fine_h = v.outputs["Distance"]
-    # heather: fibre-level two-tone mottling (stretched along the wales)
-    if spec.get("heather"):
-        hn = g.node("ShaderNodeTexNoise")
-        hn.inputs["Scale"].default_value = 1.0
-        hn.inputs["Detail"].default_value = 6.0
-        L.new(mapped(1 / 0.0016, 1 / 0.0045), hn.inputs["Vector"])
-        h = g.maprange(hn.outputs["Fac"], 0.35, 0.65, -1.0, 1.0)
+    def cells(su, sv):
+        """Per-cell white noise on the grain (crisp flecks/streaks; smooth noise + a threshold
+        draws contour lines that read as wood grain)."""
+        mp = g.node("ShaderNodeVectorMath", operation="MULTIPLY")
+        mp.inputs[1].default_value = (1.0 / su, 1.0 / sv, 1.0)
+        L.new(P, mp.inputs[0])
+        fl = g.node("ShaderNodeVectorMath", operation="FLOOR")
+        L.new(mp.outputs["Vector"], fl.inputs[0])
+        wn = g.node("ShaderNodeTexWhiteNoise", noise_dimensions="3D")
+        L.new(fl.outputs["Vector"], wn.inputs["Vector"])
+        return wn.outputs["Value"]
+
+    # heather: fibre flecks, lighter and darker yarns (0.7 x 2.2 mm cells along the wales)
+    if spec.get("heather") and grain:
+        hv = cells(0.0007, 0.0022)
         amt = spec["heather"]
-        C = g.mixc(C, tuple(min(1, c * 1.6 + 0.02) for c in col), g.math("MULTIPLY", g.math("MAXIMUM", h, 0.0), amt * 3))
-        C = g.mixc(C, tuple(c * 0.6 for c in col), g.math("MULTIPLY", g.math("MAXIMUM", g.math("MULTIPLY", h, -1.0), 0.0), amt * 3))
-    # slub: warp-yarn thickness variation = vertical streaks (iconic on denim at any distance)
-    if spec.get("slub"):
-        sn = g.node("ShaderNodeTexNoise")
-        sn.inputs["Scale"].default_value = 1.0
-        sn.inputs["Detail"].default_value = 1.0
-        L.new(mapped(1 / 0.0025, 1 / 0.06), sn.inputs["Vector"])
-        sfac = g.maprange(sn.outputs["Fac"], 0.5, 0.75, 0.0, spec["slub"] * 3)
-        C = g.mixc(C, tuple(min(1, c * 2.4 + 0.05) for c in col), sfac)
+        C = g.mixc(C, tuple(min(1, c * 1.7 + 0.03) for c in col), g.maprange(hv, 0.82, 1.0, 0.0, amt * 6))
+        C = g.mixc(C, tuple(c * 0.55 for c in col), g.maprange(hv, 0.18, 0.0, 0.0, amt * 5))
+    # slub: thicker warp yarn segments = short straight vertical streaks (iconic on denim)
+    if spec.get("slub") and grain:
+        sv_ = cells(0.0011, 0.022)
+        C = g.mixc(C, tuple(min(1, c * 2.4 + 0.05) for c in col), g.maprange(sv_, 0.7, 1.0, 0.0, spec["slub"] * 2.5))
     # large-scale tone variation (dye lot, wear)
     lz = g.node("ShaderNodeTexNoise")
     lz.inputs["Scale"].default_value = 5.0

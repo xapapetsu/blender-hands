@@ -105,22 +105,44 @@ def grain_coords(X, m, lab, arm):
     v = X[:, 2].copy()
     circ = np.ones(len(X))
     theta = np.zeros(len(X))
+    # per-slice centre and radius, then *smoothed along the height*: raw per-slice values jitter
+    # from slice to slice and the grain (and every texture on it) ripples horizontally
     zb = np.round(X[:, 2] / 0.01).astype(int)
     for L in (0, 1, -1):
         sel_l = lab == L
-        for b in np.unique(zb[sel_l]):
+        if sel_l.sum() < 10:
+            continue
+        bins = np.unique(zb[sel_l])
+        xc_b, yc_b, r_b, ok_b = [], [], [], []
+        for b in bins:
             s = sel_l & (zb == b)
-            if s.sum() < 3:
-                continue
             xs, ys = X[s, 0], X[s, 1]
+            if s.sum() < 3:
+                xc_b.append(0.0); yc_b.append(0.0); r_b.append(0.0); ok_b.append(False)
+                continue
             xc = m["cx"] if L == 0 else 0.5 * (xs.min() + xs.max())
             yc = 0.5 * (ys.min() + ys.max())
-            th = np.arctan2(xs - xc, -(ys - yc))          # 0 = front, +-pi = back
-            r = np.hypot(xs - xc, ys - yc)
-            rm = float(np.median(r)) if len(r) else 0.1
-            theta[s] = th
-            u[s] = th * rm
-            circ[s] = 2 * math.pi * rm
+            xc_b.append(xc); yc_b.append(yc)
+            r_b.append(float(np.median(np.hypot(xs - xc, ys - yc)))); ok_b.append(True)
+        ok_b = np.array(ok_b)
+        zc = bins * 0.01
+        arrs = []
+        for arr in (np.array(xc_b), np.array(yc_b), np.array(r_b)):
+            if ok_b.sum() >= 2:
+                arr = np.interp(zc, zc[ok_b], arr[ok_b])
+            k = np.exp(-0.5 * (np.arange(-8, 9) / 4.0) ** 2)
+            k /= k.sum()
+            pad = np.pad(arr, 8, mode="edge")
+            arrs.append(np.convolve(pad, k, "same")[8:-8])
+        xcs, ycs, rs = arrs
+        zz = X[sel_l, 2]
+        xc_v = np.interp(zz, zc, xcs)
+        yc_v = np.interp(zz, zc, ycs)
+        r_v = np.interp(zz, zc, rs)
+        th = np.arctan2(X[sel_l, 0] - xc_v, -(X[sel_l, 1] - yc_v))
+        theta[sel_l] = th
+        u[sel_l] = th * r_v
+        circ[sel_l] = 2 * math.pi * r_v
     if is_arm.any():
         idx = np.nonzero(is_arm)[0]
         a = A[idx]
@@ -629,7 +651,7 @@ def jeans_hardware(ob, m, u, v, theta, waistband, fabric_mat, name, band_top=0.0
         if loc is None:
             continue
         bmb = bmesh.new()
-        w, h, dpt = 0.0105 * s, waistband + 0.012 * s, 0.0022
+        w, h, dpt = 0.0105 * s, waistband + 0.004 * s, 0.0022
         bmesh.ops.create_cube(bmb, size=1.0)
         for vv in bmb.verts:
             vv.co.x *= w
@@ -643,7 +665,7 @@ def jeans_hardware(ob, m, u, v, theta, waistband, fabric_mat, name, band_top=0.0
         bmb.free()
         lo = bpy.data.objects.new(f"{name}_loop{k}", mb)
         col.objects.link(lo)
-        _place(lo, loc + Vector((0, 0, -0.002)), nrm)
+        _place(lo, loc + Vector((0, 0, -0.003)), nrm)
         lo.parent = ob
         lo.matrix_parent_inverse = ob.matrix_world.inverted()
         bv = lo.modifiers.new("Round", "BEVEL")

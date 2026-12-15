@@ -207,8 +207,24 @@ def _upper(body_obj, P, m, fr, st, name, s):
                 v.co = v.co.lerp(loc, float(k[i]))
         hb.free()
         fore = [v for i, v in enumerate(bm.verts) if k[i] > 0 and not v.is_boundary]
-        for _ in range(6):
+        for _ in range(24):
             bmesh.ops.smooth_vert(bm, verts=fore, factor=0.5, use_axis_x=True, use_axis_y=True, use_axis_z=True)
+        # smoothing shrinks the toe box a little: re-snap anything that fell inside the hull
+        hb2 = bmesh.new()
+        hv2 = [hb2.verts.new(p) for p in pts]
+        for simp in hull.simplices:
+            try:
+                hb2.faces.new([hv2[i] for i in simp])
+            except ValueError:
+                pass
+        hb2.normal_update()
+        hbvh2 = BVHTree.FromBMesh(hb2)
+        cen = Vector(pts.mean(0))
+        for v in fore:
+            loc, nrm, _, _ = hbvh2.find_nearest(v.co)
+            if loc is not None and (v.co - loc).dot((loc - cen).normalized()) < 0:
+                v.co = v.co.lerp(loc, 0.8)
+        hb2.free()
     bm.normal_update()
     # toe box: extend the front ~8 mm beyond the toes and round it
     for v in bm.verts:

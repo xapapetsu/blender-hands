@@ -179,7 +179,7 @@ Underwear/swim → base (leggings, tee_fitted, bodysuit) → bottoms (jeans) →
 
 Implemented in `addon/blender_hands/construction.py` (new) and `fabrics.py` v2; validated in front/back/side/quarter renders.
 
-**Grain.** Every garment gets a `grain` UV in metres: u = arc length around the body (from centre front; wrap at centre back), around each leg, or around the sleeve (from the sleeve top; wrap at the underarm seam); v = length along it. Knit wales, twill, slub streaks, stitch dashes and satin anisotropy all follow it.
+**Grain.** (Per-slice centres and radii must be smoothed along the height, ~4 cm Gaussian. Raw per-slice values jitter, and every texture on the grain ripples like wood grain. Smooth noise passed through a threshold draws contour lines; per-cell white noise gives crisp heather flecks and slub streaks.) Every garment gets a `grain` UV in metres: u = arc length around the body (from centre front; wrap at centre back), around each leg, or around the sleeve (from the sleeve top; wrap at the underarm seam); v = length along it. Knit wales, twill, slub streaks, stitch dashes and satin anisotropy all follow it.
 
 **Folds** (three physical sources, never random lumps):
 - *Drape (slack) folds*: amplitude ∝ stand-off from the body (0 at 4 mm, full at 29 mm) × how vertical the surface is; profile = rounded sine across the grain (wavelength by fabric: jersey 45 mm, denim 70 mm), phase meanders slowly and amplitude starts/stops with low-frequency noise. Torso folds use one fixed vertical axis (per-slice centres follow the shoulder blades and turn folds into horizontal ripples). Faded out above the armpit: shoulders and neckline carry the garment.
