@@ -110,6 +110,9 @@ def mirror_half(half_segs, axis_x=0.0):
         full.append((n + "_R", p))
     if last_n.endswith("_C"):
         full.append((last_n[:-2], np.r_[last_p, mirr(last_p)[::-1][1:]]))
+    else:                                  # centre seam kept split (e.g. neckline a hood is sewn to)
+        full.append((last_n + "_R", last_p))
+        full.append((last_n + "_L", mirr(last_p)[::-1]))
     for n, p in reversed(mids):
         full.append((n + "_L", mirr(p)[::-1]))
     return full
@@ -188,6 +191,27 @@ class Body:
         self.m = CL.measure_body(self.P)
         self.is_arm, self.t_arm = CL.arm_param(self.P, self.m)
         self.cache = {}
+        self.n_body = len(self.P)
+
+    def add_layers(self, objs):
+        """Worn garments become part of the 'body' for slicing (arrangement rings and hem clearance),
+        never for the landmark measurements (taken before this)."""
+        pts = []
+        dg = bpy.context.evaluated_depsgraph_get()
+        for o in objs:
+            ev = o.evaluated_get(dg)
+            me = ev.to_mesh()
+            M = np.array(o.matrix_world)
+            X = np.array([v.co[:] for v in me.vertices]) if len(me.vertices) else np.zeros((0, 3))
+            ev.to_mesh_clear()
+            if len(X):
+                pts.append(X @ M[:3, :3].T + M[:3, 3])
+        if pts:
+            X = np.concatenate(pts)
+            self.P = np.r_[self.P, X]
+            self.is_arm = np.r_[self.is_arm, np.zeros(len(X), bool)]
+            self.t_arm = np.r_[self.t_arm, np.zeros(len(X))]
+            self.cache = {k: v for k, v in self.cache.items() if k == "_bvh"}
 
     def bvh(self):
         if "_bvh" not in self.cache:
@@ -314,7 +338,7 @@ def _measures(B):
     g["wrist_t"] = a["wrist_t"]
     g["sh_x"] = abs(C[0][0] - m["cx"])
     # acromion height: top of the body surface above the shoulder point (not the arm axis start)
-    P = B.P
+    P = B.P[:B.n_body]
     near = (np.abs(np.abs(P[:, 0] - m["cx"]) - (g["sh_x"] - 0.01)) < 0.012) & (P[:, 2] > m["armpit"]) & (P[:, 2] < m["neck"] + 0.02)
     g["shoulder_z"] = float(P[near, 2].max()) if near.any() else C[0][2] + 0.06
     # front / back body lengths measured over the surface (bust and shoulder blades add length that a
@@ -322,7 +346,7 @@ def _measures(B):
     zs = np.arange(m["crotch"], m["neck"], 0.01)
     fr, bk = [], []
     for z in zs:
-        sel = (np.abs(P[:, 2] - z) < 0.006) & (np.abs(P[:, 0] - m["cx"]) < 0.05) & ~B.is_arm
+        sel = (np.abs(P[:, 2] - z) < 0.006) & (np.abs(P[:, 0] - m["cx"]) < 0.05) & ~B.is_arm[:B.n_body]
         if sel.sum() < 2:
             fr.append(np.nan); bk.append(np.nan)
             continue
@@ -353,14 +377,15 @@ TOP_EASE = {"fitted": (0.04, 0.02, 0.02, 0.11), "regular": (0.10, 0.03, 0.035, 0
 #            chest ease, armhole depth add, sleeve ease, cap height
 
 
-def draft_top(B, fit="regular", length="hip", sleeve="short", neck="crew", g=None):
+def draft_top(B, fit="regular", length="hip", sleeve="short", neck="crew", g=None, split_neck=False,
+              p_front_adj=-0.004):
     """Bodice front/back + sleeve blocks for knit tops (tee, long-sleeve, sweatshirt)."""
     m = B.m
     g = g or _measures(B)
     s = g["s"]
     ce, ad_add, se, cap = TOP_EASE[fit]
     hw = (g["bust"] + ce) / 4                       # quarter girth = half panel width
-    drop = {"fitted": 0.0, "regular": 0.01, "relaxed": 0.035, "oversized": 0.06}[fit]
+    drop = {"fitted": -0.008, "regular": -0.004, "relaxed": 0.03, "oversized": 0.06}[fit]  # set-in seam at the acromion
     sw = g["sh_x"] + drop                            # half shoulder width (dropped for loose fits)
     nw = g["neck"] / 6 + 0.012
     top_z = g["neck_side_z"] + 0.004               # side-neck point sits on the trapezius
@@ -377,7 +402,7 @@ def draft_top(B, fit="regular", length="hip", sleeve="short", neck="crew", g=Non
         sel = (zs >= hem_z) & (zs <= top_z)
         z_, y_ = zs[sel], prof[sel]
         return float(np.sum(np.hypot(np.diff(z_), np.diff(y_)))) + (top_z - z_.max()) + (z_.min() - hem_z)
-    L_front = surf_len(fr) + 0.012 * s      # + over-shoulder allowance to the shoulder seam
+    L_front = surf_len(fr) + p_front_adj * s
     L_back = surf_len(bk) + 0.008 * s
     ss = g["shoulder_slope"] + 0.004                 # measured shoulder slope (+ pad of the seam)
     ad = (g["shoulder_z"] - m["armpit"]) + ad_add + drop * 0.6
@@ -397,7 +422,7 @@ def draft_top(B, fit="regular", length="hip", sleeve="short", neck="crew", g=Non
                 ("side", np.array([[hw_hem, 0], [hw, y_ua]])),
                 ("armhole", arm),
                 ("shoulder", np.array([[sw, y_top - ss], [nw, y_top]])),
-                ("neck_C", neckc)]
+                ("neck" if split_neck else "neck_C", neckc)]
         return mirror_half(half)
     front = Panel("front", bodice(fnd, L_front, scoop=0.012 * s))
     back = Panel("back", bodice(bnd, L_back, scoop=-0.004 * s))
@@ -406,7 +431,7 @@ def draft_top(B, fit="regular", length="hip", sleeve="short", neck="crew", g=Non
     sw2 = (g["upper_arm"] + se) / 2
     L_sl = {"short": 0.19 * s, "elbow": 0.30 * s, "long": g["wrist_t"] + 0.035}[sleeve] + drop
     hem_half = sw2 * (0.92 if sleeve == "short" else 0.55 if sleeve == "long" else 0.8)
-    cap_ease = 1.0 if fit != 'fitted' else 1.02     # knit sleeves carry ~no cap ease
+    cap_ease = 0.95 if fit != 'fitted' else 0.98     # knit sleeve heads are eased *in* (stretched) slightly
 
     def sleeve_segs(ch, sw2):
         hem_half = sw2 * (0.92 if sleeve == "short" else 0.55 if sleeve == "long" else 0.8)
@@ -663,6 +688,7 @@ def build_garment(name, panels, seams, B, h=0.012, seed=1, attach=None):
         a_.data.foreach_set("value", uva[:, col_].copy())
     ob = bpy.data.objects.new(name, me)
     bpy.context.scene.collection.objects.link(ob)
+    ob["_bh_layered"] = any(o.name.startswith("_bh_layer_") for o in bpy.data.objects)
     return ob, {"pairs": pairs, "seg": seg_global, "sew_edges": len(sew), "uv": np.array(uv), "pid": np.array(pid)}
 
 
@@ -803,9 +829,37 @@ def pattern_garment(body, kind="tee", fit="regular", fabric=None, color=None, na
     from . import pattern_drafts as PD
     body_obj = _obj(body)
     p = params or {}
-    with CL._NoMask(body_obj):
-        B = Body(body_obj)
-        res = PD.make(kind, B, fit, fabric, color, name or kind.capitalize(), p)
+    # layering: garments already worn collide with this one (outer layer drapes over inner). The
+    # cloth collides with light stand-ins (base meshes, no subdivision; thickness via the collision
+    # shell); after welding the exact evaluated layers are cleared by CL._resolve_layers.
+    worn = [o for o in bpy.data.objects if o.type == "MESH" and o.get("bh_garment") == body_obj.name] \
+        if p.get("layer", True) else []
+    stand = []
+    for o in worn:
+        # only the garment and its bands collide during the drape (small hardware would snag the
+        # cloth into a ridge); belt loops, buttons, rivets are cleared afterwards by _resolve_layers
+        for src in [o] + [ch for ch in o.children if ch.type == "MESH" and "band" in ch.get("bh_part", "")]:
+            me_c = src.data.copy()
+            st = bpy.data.objects.new("_bh_layer_" + src.name, me_c)
+            st.matrix_world = src.matrix_world.copy()
+            bpy.context.scene.collection.objects.link(st)
+            st.modifiers.new("Collision", "COLLISION")
+            st.collision.thickness_outer = 0.003
+            st.collision.cloth_friction = 0.6
+            st.hide_render = True
+            stand.append(st)
+    p["_layered"] = bool(worn)
+    try:
+        with CL._NoMask(body_obj):
+            B = Body(body_obj)
+            B.add_layers(worn)
+            res = PD.make(kind, B, fit, fabric, color, name or kind.capitalize(), p)
+    finally:
+        for st in stand:
+            me_c = st.data
+            bpy.data.objects.remove(st)
+            bpy.data.meshes.remove(me_c)
+    res["layered_over"] = [o.name for o in worn]
     if p.get("mask_body", True) and res.get("_covered") is not None:
         res["masked_body_verts"] = CL._mask_covered(body_obj, res["_covered"])
     res.pop("_covered", None)

@@ -547,7 +547,17 @@ def band(ob, which, width, lift, thickness, fabric_kind, color, suffix, stitch=(
         bm.free()
         return None
     key = (lambda lp: sum(vv.co.z for vv in lp) / len(lp))
-    loop = max(loops, key=key) if which == "top" else min(loops, key=key)
+    keyx = (lambda lp: sum(vv.co.x for vv in lp) / len(lp))
+    if which == "top":
+        loop = max(loops, key=key)
+    elif which == "bottom":
+        loop = min(loops, key=key)
+    elif which == "cuff_L":                       # sleeve / leg openings by side
+        loop = max(loops, key=keyx)
+    elif which == "cuff_R":
+        loop = min(loops, key=keyx)
+    else:
+        raise ValueError(which)
     dist = clothing._hem_distance(bm, max_d=width * 2.5, seeds=loop)
     # smooth seam edge: cut along the isoline dist == width (not whole faces -> no stair-steps)
     bm.verts.ensure_lookup_table()
@@ -595,6 +605,62 @@ def band(ob, which, width, lift, thickness, fabric_kind, color, suffix, stitch=(
     if "grain" in ob.data.uv_layers:
         f["grain"] = True
     me.materials.append(fabrics.make_fabric(bo.name + "_" + fabric_kind, fabric_kind, color, features=f))
+    return bo.name
+
+
+def patch(ob, inside, lift, thickness, fabric_kind, color, suffix, stitch=(0.003, 0.009), features=None):
+    """Applied patch (pocket, yoke overlay, elbow patch) cut from the garment surface along the
+    isoline inside == 0 (inside > 0 within the patch; per-vertex array, usually a pattern-space SDF),
+    duplicated `lift` proud with its own thickness and edge topstitching."""
+    from . import clothing, fabrics
+    bm = bmesh.new()
+    bm.from_mesh(ob.data)
+    bm.verts.ensure_lookup_table()
+    f = np.asarray(inside, float).copy()
+    f = np.where(np.abs(f) < 3e-4, np.where(f < 0, -3e-4, 3e-4), f)
+    if (f > 0).sum() < 3:
+        bm.free()
+        return None
+    src_bvh = BVHTree.FromBMesh(bm)
+    clothing.level_set_cut(bm, f)
+    bmesh.ops.delete(bm, geom=[vv for vv in bm.verts if not vv.link_faces], context="VERTS")
+    bnd = [vv for vv in bm.verts if vv.is_boundary]
+    for _ in range(6):
+        new = {}
+        for vv in bnd:
+            nb = [e.other_vert(vv) for e in vv.link_edges if e.is_boundary]
+            if len(nb) == 2:
+                new[vv] = vv.co * 0.5 + (nb[0].co + nb[1].co) * 0.25
+        for vv, co in new.items():
+            loc = src_bvh.find_nearest(co)[0]
+            vv.co = loc if loc is not None else co
+    bm.normal_update()
+    for vv in bm.verts:
+        vv.co += vv.normal * lift
+    me = bpy.data.meshes.new(ob.name + "_" + suffix)
+    bm.to_mesh(me)
+    d2 = clothing._hem_distance(bm, max_d=0.02)
+    at = me.attributes.new("hem_dist", "FLOAT", "POINT")
+    at.data.foreach_set("value", np.array([d2[vv] for vv in bm.verts], np.float32))
+    bm.free()
+    bo = bpy.data.objects.new(ob.name + "_" + suffix, me)
+    bpy.context.scene.collection.objects.link(bo)
+    bo.parent = ob
+    bo["bh_part"] = suffix
+    me.shade_smooth()
+    sol = bo.modifiers.new("Thickness", "SOLIDIFY")
+    sol.thickness = thickness
+    sol.offset = 1.0
+    sol.use_rim = True
+    sol.use_quality_normals = True
+    sub = bo.modifiers.new("Smooth", "SUBSURF")
+    sub.levels = 1
+    sub.render_levels = 2
+    fe = dict(features or {})
+    fe.setdefault("hem", (0.0, "edge_stitch", list(stitch)))
+    if "grain" in ob.data.uv_layers:
+        fe["grain"] = True
+    me.materials.append(fabrics.make_fabric(bo.name + "_" + fabric_kind, fabric_kind, color, features=fe))
     return bo.name
 
 

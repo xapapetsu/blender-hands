@@ -47,8 +47,14 @@ Skin, eyes, brows (see `references/face_study.md` §4–§9):
 
 ## 3. Clothing and shoes
 
-Read `references/clothing_study.md` first (fit/ease, folds, fabrics, every garment category, the lessons table in §9).
-- `body_measure` → `garment(kind, fit, fabric, color, path, params)` → `garment_check` → `present_views`.
+Read `references/garment_engineering.md` and `references/fabric_mechanics.md` first, then `references/clothing_study.md` for categories.
+
+**Two construction paths — choose by garment:**
+- **Sewn patterns (default for anything that is not skin-tight):** `pattern_garment(body, kind, fit, fabric, color, params)` for tee, longsleeve, sweatshirt, hoodie, jeans, trousers, shorts, skirt. Panels are drafted from body measurements + ease, wrapped around the body, sewn with sewing springs, simulated, welded and pressed. Every fold then has a physical cause (surplus, support, seam ease, gravity). Order: bottoms first, then tops (worn garments are layered under automatically).
+- **Fitted shells (compression only):** `garment(kind, ...)` for leggings, swimsuit, sports bra, bikini, briefs, socks.
+- Loop per garment: build → `garment_quality` (strain, stucco, symmetry, periodicity, seams; every failure comes with its root cause) → `present_views(mode="clay")`, then close-ups `frame=[zmin,zmax]` in `clay` and `grazing` → fix the *cause* (draft or arrangement, see the defect table in garment_engineering.md) → re-check. Commit when it improves, revert when any metric regresses.
+- Defects are almost always draft/arrangement errors, not sim settings: compressed start → stucco; panel off-centre → wings; mirrored panel → seam holes; wrong shoulder slope/side-neck → shoulder flap; leg opening too wide → dropped crotch.
+- Game pathway: `garment_export(garments, lods, bake)` → LOD chain, normal bake, skin weights (rigged body), .glb.
 - Fitted/compression garments: offset shell with **level-set hems** (smooth isoline cuts), Solidify outward, Subdivision. Looser fits bridge body concavities (no navel/crotch suck-in), sleeves flare, and `path="drape"` simulates with fabric surplus (negative shrink) for real folds.
 - Construction details are data (`construction.py`): a `grain` UV (u around the body, v along it, metres) orients the weave; per-vertex signed fields give every seam for the garment type (side and shoulder seams, set-in or dropped armscye, underarm, in/outseams, rises, J-fly, scoop and back pockets, yoke), rendered as gutters, seam-allowance ridges and dashed topstitching (overlock, felled, flatlock, coverstitch hems, bound edges).
 - Folds are physical, not noise: drape folds where fabric stands off the body (coherent tubes across the grain), tension folds from stress points, compression folds at knees, hems and elbows. Loose tops hang from the bust and shoulder blades (hang envelope).
@@ -61,7 +67,7 @@ Read `references/clothing_study.md` first (fit/ease, folds, fabrics, every garme
 
 ## 4. Presentation
 
-Every review uses `present_views`: **FRONT, BACK, SIDE, QUARTER** in one sheet, fixed studio, the subject on a turntable (camera and lights never move, so views are comparable). Hide other lights first.
+Every review uses `present_views`: **FRONT, BACK, SIDE, QUARTER** in one sheet, fixed studio, the subject on a turntable (camera and lights never move, so views are comparable). Hide other lights first. Modes: `studio`, `clay` (form), `grazing` (raking light: folds/stucco/seams), `silhouette` (outline), `sunset` and `overcast` (lighting environments); `frame=[zmin, zmax]` for close-up bands.
 
 ## 5. Knowledge (read when relevant)
 
@@ -70,6 +76,8 @@ Every review uses `present_views`: **FRONT, BACK, SIDE, QUARTER** in one sheet, 
 - `references/case_study_production_character.md`: what a production character (Genesis 9 based) contains that ours doesn't yet: cornea shell, tear meniscus, mouth interior, lash/brow cards, card hair + hair rig, 600+ FACS/corrective shape keys, dual-lobe skin shader.
 - `references/blender_5x.md`: release highlights 5.0–5.3, API changes, bundled node assets, expert workflow map.
 - `references/face_study.md`: semi-realistic AAA face construction: forms, topology, skin layers and shading, eye construction, brows/lashes, cosmetics, facial variation, the deficiency audit.
+- `references/garment_engineering.md`: the sewn-pattern pipeline (MD/CLO method on Blender cloth), drafting rules, arrangement rules, seams/hems/thickness, layering, defect → cause table.
+- `references/fabric_mechanics.md`: mechanics table per fabric, where folds come from, textile materials, measurable quality criteria, validation protocol.
 - `references/clothing_study.md`: construction, fit and ease, fold types, fabrics, every garment category incl. swimwear/underwear/shoes, Blender methods, checks, implementation lessons.
 
 ## 6. Hair (Blender 5.x)

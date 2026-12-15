@@ -71,6 +71,10 @@ def _finish(ob, B, data, fabric, shader, color, name, seam_fams, hem_spec, bands
             thickness=None, mech=None):
     """Weld, fields (hem, waist, seams, curvature), thickness, material, sewn-on bands."""
     info = PT.weld_seams(ob, data)
+    ob["seam_gap_mean_mm"] = info["seam_gap_mean_mm"]
+    ob["seams_closed"] = info["seams_closed"]
+    if ob.get("_bh_layered"):
+        info["layer_pushed"] = CL._resolve_layers(ob, B.obj)
     me = ob.data
     bm = bmesh.new()
     bm.from_mesh(me)
@@ -189,15 +193,117 @@ def make(kind, B, fit, fabric, color, name, p):
     raise ValueError(kind)
 
 
+def draft_hood(B, front, back, s):
+    """Two-piece hood (left/right halves sewn along the crown). Neck edge = half the neckline."""
+    from .patterns import Panel, bezier
+    Lf = PT.polylen(front.seg("neck_R"))
+    Lb = PT.polylen(back.seg("neck_R"))
+    Ln = Lf + Lb
+    Hh, Hd = 0.355 * s, 0.25 * s
+    nF = np.array([[0.0, 0.0], [Lf, 0.0]])
+    nB = np.array([[Lf, 0.0], [Ln, 0.012]])
+    crown = bezier((Ln, 0.012), (Hd * 1.08, 0.09), (Hd * 0.98, Hh * 0.97), (0.07 * s, Hh), 28)
+    face = bezier((0.07 * s, Hh), (0.015, Hh * 0.62), (0.0, 0.18), (0.0, 0.0), 22)
+    segs = [("neckF", nF), ("neckB", nB), ("crown", crown), ("face", face)]
+    P = Panel("hood_P", segs)
+    out = []
+    for n, p in reversed(segs):
+        q = p[::-1].copy()
+        q[:, 0] *= -1
+        out.append((n, q))
+    N = Panel("hood_N", out)
+    return P, N
+
+
+def arrange_hood(B, hoodP, hoodN, front, back, down=True, fold_deg=150.0):
+    """Hood starts as an open funnel standing off the neckline (never through the head); gravity then
+    lays it down over the upper back. The neck edge is pinned onto the neckline by `attach`."""
+    m = B.m
+    nf = front.place(front.seg("neck_R"))[::-1]       # CF -> +x side neck
+    nb = back.place(back.seg("neck_R"))               # +x side neck -> CB ... orientation checked below
+    if np.linalg.norm(nb[0] - nf[-1]) > np.linalg.norm(nb[-1] - nf[-1]):
+        nb = nb[::-1]
+    if np.linalg.norm(nf[0][:1] - m["cx"]) > np.linalg.norm(nf[-1][:1] - m["cx"]):
+        nf = nf[::-1]
+    path = np.r_[nf, nb[1:]]
+    arc = np.r_[0, np.cumsum(np.linalg.norm(np.diff(path, axis=0), axis=1))]
+    neck_axis = np.array([m["cx"], path[:, 1].mean(), 0.0])
+    # neck ring in polar form (angle from CF toward the side, 0..pi) for the hood-down cone
+    c_xy = np.array([m["cx"], 0.5 * (path[0, 1] + path[-1, 1])])
+    rel = path[:, :2] - c_xy
+    ang_s = np.arctan2(np.abs(rel[:, 0]), -rel[:, 1])
+    o = np.argsort(ang_s)
+    ang_s, rad_s, z_s = ang_s[o], np.linalg.norm(rel, axis=1)[o], path[o, 2]
+    for H, sgn in ((hoodP, 1.0), (hoodN, -1.0)):
+        def f(V, sgn=sgn):
+            x = np.abs(V[:, 0])
+            y = V[:, 1]
+            t = np.clip(x / max(PT.polylen(hoodP.seg("neckF")) + PT.polylen(hoodP.seg("neckB")), 1e-6), 0, 1) * arc[-1]
+            base = np.c_[[np.interp(t, arc, path[:, k]) for k in range(3)]].T
+            base[:, 0] = m["cx"] + sgn * np.abs(base[:, 0] - m["cx"])
+            rad = base - neck_axis
+            rad[:, 2] = 0
+            rad /= np.linalg.norm(rad, axis=1, keepdims=True) + 1e-9
+            d = rad * 0.55 + np.array([0, 0, 1.0]) * 0.83
+            d /= np.linalg.norm(d, axis=1, keepdims=True)
+            # past the back neck the crown continues straight back
+            over = np.maximum(x - arc[-1] * 0 - (PT.polylen(hoodP.seg("neckF")) + PT.polylen(hoodP.seg("neckB"))), 0)
+            up_pos = base + d * y[:, None] + np.array([0, 1.0, 0]) * over[:, None] + rad * 0.01
+            if not down:
+                return up_pos
+            # hood down: the halves lie on a cone around the neck. Angle round the neck runs from the
+            # CF (0) to the CB (pi) along the neck edge, and the face edge wraps from the CF over the
+            # shoulder to the hood tip at the centre back; distance down the cone grows with height.
+            Ln_ = PT.polylen(hoodP.seg("neckF")) + PT.polylen(hoodP.seg("neckB"))
+            Hh_ = max(V[:, 1].max(), 1e-3)
+            phi = np.pi * np.clip((x + y * 0.6) / (Ln_ + Hh_ * 0.6), 0, 1)
+            dd = y * 0.8
+            u = np.c_[sgn * np.sin(phi), -np.cos(phi)]
+            slope = np.radians(28 + 32 * (1 - np.abs(np.cos(phi))) * 0 + 30 * (phi / np.pi))
+            r0 = np.interp(phi, ang_s, rad_s) + 0.012
+            xy = c_xy + (r0 + dd * np.cos(slope))[:, None] * u
+            zb = np.interp(phi, ang_s, z_s)
+            return np.c_[xy, zb - dd * np.sin(slope)]
+        H.place = f
+
+
+def _kangaroo_pocket(ob, B, fabric, color, name):
+    """Kangaroo pocket: a patch cut in front-panel pattern space (above the rib band), slanted
+    hand openings left open (no stitch across them visually: the patch edge itself)."""
+    me = ob.data
+    g = lambda n: np.array([d.value for d in me.attributes[n].data])
+    pid, pu, pv = g("panel"), g("pu"), g("pv")
+    s = B.m["height"] / 1.65
+    y0, y1 = 0.065 * s, 0.25 * s
+    wb, wt = 0.165 * s, 0.10 * s
+    t = np.clip((pv - y0) / (y1 - y0), 0, 1)
+    half = wb + (wt - wb) * t
+    sd = np.maximum.reduce([np.abs(pu) - half, y0 - pv, pv - y1])
+    inside = np.where(pid == 0, -sd, -1.0)
+    return CN.patch(ob, inside, 0.0012, PT.MECH[fabric][7] * 2, PT.SHADER_OF[fabric], color, "pocket",
+                    stitch=(0.004,))
+
+
 def make_top(kind, B, fit, fabric, color, name, p):
     fabric = fabric or {"tee": "jersey", "longsleeve": "jersey", "sweatshirt": "fleece", "hoodie": "fleece"}[kind]
     sleeve = {"tee": "short", "longsleeve": "long", "sweatshirt": "long", "hoodie": "long"}[kind]
     length = p.get("length", "hip" if kind in ("tee", "longsleeve") else "long")
-    panels, info = PT.draft_top(B, fit, length=length, sleeve=p.get("sleeve", sleeve), neck=p.get("neck", "crew"))
+    hood = kind == "hoodie" and p.get("hood", True)
+    panels, info = PT.draft_top(B, fit, length=length, sleeve=p.get("sleeve", sleeve), neck=p.get("neck", "crew"),
+                                split_neck=hood)
     PT.arrange_top(B, panels, info, gap=p.get("gap", 0.03))
     seams = list(PT.SEAMS_TOP) + _cap_seams(panels, None)
-    ob, data = PT.build_garment(name, panels, seams, B, h=p.get("h", 0.012), seed=p.get("seed", 1),
-                                attach={"sleeve_L": p.get("attach_r", 0.14), "sleeve_R": p.get("attach_r", 0.14)})
+    attach = {"sleeve_L": p.get("attach_r", 0.14), "sleeve_R": p.get("attach_r", 0.14)}
+    if hood:
+        byn = {q.name: q for q in panels}
+        hP, hN = draft_hood(B, byn["front"], byn["back"], B.m["height"] / 1.65)
+        arrange_hood(B, hP, hN, byn["front"], byn["back"], down=p.get("hood_down", True))
+        panels += [hP, hN]
+        seams += [("front", "neck_R", "hood_P", "neckF"), ("back", "neck_R", "hood_P", "neckB"),
+                  ("front", "neck_L", "hood_N", "neckF"), ("back", "neck_L", "hood_N", "neckB"),
+                  ("hood_P", "crown", "hood_N", "crown")]
+        attach.update({"hood_P": 0.06, "hood_N": 0.06})
+    ob, data = PT.build_garment(name, panels, seams, B, h=p.get("h", 0.012), seed=p.get("seed", 1), attach=attach)
     fams = {"side_sdf": (("side", "shoulder"), [0]),       # front(+) | back: side + shoulder seams
             "armscye_sdf": (("armhole",), [0, 1]),          # bodice(+) | sleeve: set-in seam
             "underarm_sdf": (("underarm",), None)}          # closes the sleeve tube
@@ -211,8 +317,13 @@ def make_top(kind, B, fit, fabric, color, name, p):
     hem = (0.018, "coverstitch") if fabric in ("jersey",) else (0.0, "none")
     bands = [("top", 0.018, 0.001, 0.0014, "rib", (0.0045, 0.0105))]
     if kind in ("sweatshirt", "hoodie"):
-        bands = [("top", 0.02, 0.0012, 0.002, "rib", (0.004,)), ("bottom", 0.06, 0.0015, 0.0022, "rib", (0.004,))]
+        bands = [("bottom", 0.06, 0.0015, 0.0022, "rib", (0.004,)),
+                 ("cuff_L", 0.055, 0.0013, 0.002, "rib", (0.004,)), ("cuff_R", 0.055, 0.0013, 0.002, "rib", (0.004,))]
+        if not hood:
+            bands.insert(0, ("top", 0.02, 0.0012, 0.002, "rib", (0.004,)))
     finfo, X, hd = _finish(ob, B, data, fabric, PT.SHADER_OF[fabric], color, name, fams, hem, bands, mech=mech)
+    if kind == "hoodie" and p.get("pocket", True):
+        finfo["parts"].append(_kangaroo_pocket(ob, B, fabric, color, name))
     res = {"object": ob.name, "kind": kind, "fit": fit, "fabric": fabric, "verts": len(ob.data.vertices),
            "sewing_edges": data["sew_edges"], **sim, **finfo,
            "draft": {k: round(v, 4) if isinstance(v, float) else v for k, v in info.items()}}

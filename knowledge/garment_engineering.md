@@ -1,0 +1,104 @@
+# Garment engineering: sewn-pattern construction in Blender
+
+This is how the `pattern_garment` tool (modules `patterns.py`, `pattern_drafts.py`, `pattern_bottoms.py`)
+builds clothing, why each step exists, and the defects each step prevents. It replaces the earlier
+"offset the body and add procedural folds" method for everything except compression garments
+(leggings, swimwear, sports bras, socks), which stay on the fitted-shell path in `clothing.py`.
+
+## 1. The professional workflow it reproduces
+
+| Industry step (Marvelous Designer / CLO3D / a pattern room) | Blender Hands equivalent |
+|---|---|
+| Measure the body (girths, heights, surface lengths) | `_measures(B)`: girths from convex body slices, acromion, side-neck point, shoulder slope, front/back surface profiles |
+| Draft blocks with ease (bodice, sleeve, trouser, skirt) | `draft_top`, `draft_trousers`, `make_skirt` → `Panel` objects in metres, CCW, named seam segments |
+| Cut panels with grain | `mesh_panel`: isotropic Delaunay mesh of a jittered triangular lattice; pattern coordinates kept as `grain` UV and `pu`/`pv` attributes |
+| Arrange panels around the avatar | rings around body slices (`ring_param`, `fit_ring`), arm cylinders for sleeves, cone around the neck for hoods |
+| Sew (seam pairs) | loose edges between partner vertices + `use_sewing_springs`, gravity keyframed off while sewing |
+| Simulate | Blender cloth, ANGULAR bending, self-collision, proxy collider (smoothed bust/crotch bridge) |
+| Press seams, finish | weld pairs, relax seam zig-zag (`press`), Solidify with doubled hem allowance, rib bands, pockets, hardware |
+| Layer over worn garments | worn garments join the slice hulls (arrangement clears them), light stand-ins collide during drape, `_resolve_layers` clears exact parts afterwards |
+
+## 2. Drafting rules that matter (each learned from a visible defect)
+
+**Measure, don't assume.**
+- Side-neck point is the top of the trapezius at `x = neck/6 + 1.2 cm`. Using "neck height" put the panel
+  top 4 cm above the shoulder, which made a standing flap at the shoulder seam.
+- Shoulder slope is the measured height difference side-neck → acromion. An assumed 4.5 cm on a flat
+  shoulder left excess that folded from the neck down to the armhole.
+- Front and back panel lengths are measured **over the surface** (bust, shoulder blades), not as a
+  vertical drop. Vertical drop made panels short and the hem rode up.
+
+**Ease is per fit and per zone** (`TOP_EASE`, `BOTTOM_EASE`).
+- Tops: bust ease 4 / 10 / 18 / 30 cm (fitted / regular / relaxed / oversized). Hem width clears the
+  hips plus 3–20 cm, or the tee rides up and bunches at the side seams.
+- Set-in sleeves sit at the acromion (drop −0.4 cm regular). Dropped shoulders (+3 / +6 cm) belong
+  only to relaxed and oversized fits. A 1 cm drop on a regular tee in A-pose folds over the shoulder point.
+- Cross-front is narrower than cross-back: the front armhole is scooped 1.2 cm deeper than the back.
+  Equal armholes leave a pleat from the shoulder to the front underarm.
+- Knit sleeve caps are eased *in*: cap length = 0.95 × armhole. Woven caps take +2–4 % ease.
+  Cap height is solved by bisection. If the cap would be too low or too tall for the fit, the sleeve
+  width is solved instead.
+- Trousers: front/back quarter hip ± 1 cm balance. The crotch extension is hip/16 at the front and
+  hip/9.5 at the back. The back rise climbs 3 cm and is angled 2.8 cm for the seat.
+  The waist is measured along the tilted band line (back about 2 cm higher). Measuring it at one
+  height gave a waistband 5 cm too big and flaps.
+- Leg openings come from the girth *at the hem height* plus part of the ease. A shorts opening wider
+  than the crotch-level width made the inner hems meet under the crotch, so the shorts looked like
+  bloomers with a dropped crotch.
+
+## 3. Arrangement rules (most "simulation" defects are really arrangement defects)
+
+1. **Never start compressed.** The ring around each row is sized to the *combined* width of all
+   panels at that height (`fit_ring`), plus a few mm. Fabric that starts compressed freezes into
+   stucco micro-buckles that no amount of settling removes.
+2. **Smooth the stand-off over height.** Per-row fitting creates ledges. The ring offset is computed on
+   a 5 mm grid, then passed through a moving max and a box blur.
+3. **Start rings on the mid-sagittal line, not at min/max y.** A flat belly or the buttocks put min/max y
+   off-centre. That shifted whole panels sideways, overlapped front and back by 5 cm at one side
+   seam, and caused 9 cm "wings".
+4. **Panels must face outward, right side out.** A panel drafted as seen from the front and wrapped onto
+   the back is mirrored from outside. Its winding is flipped and its grain u mirrored. Mixed normals
+   tore holes along welded seams once Solidify was applied.
+5. **Crotch extensions fold under the body.** The extension beyond the straight centre line drops
+   (max to 1.5 cm below the crotch) and moves inward. It is never wrapped around the hip ring, which
+   gathered 6 cm of excess at the centre back.
+6. **Pre-sew difficult seams** (`attach`). Sleeve caps and hood neck edges are moved 85 % of the way
+   onto their partners, spread smoothly into the panel by pattern-space distance (Shepard + smoothstep).
+   That is what pinning does before stitching. Large initial gaps make caps crumple.
+7. **Hood down** is placed on a cone around the neck. The angle runs CF → CB along the neck edge, and
+   the face edge wraps over the shoulder to the hood tip at the centre back. A hood placed up stays up
+   (stiff fleece funnel).
+
+## 4. Seams, hems, thickness
+
+- Seam pairs get equal vertex counts. A longer partner gathers its excess as ease, for example the
+  front side seam is 1.2 cm longer for the bust.
+- Seam closure is measured before welding: mean gap < 3 mm and p95 < 2 cm means closed.
+- Seams are pressed after welding: the seam line and its one-ring are relaxed, which removes the
+  zig-zag between two triangulations.
+- Thickness uses Solidify with the `hem_band` vertex group, so hems are double (turned allowance).
+  Bands (collar, waistband, cuffs, hem rib) are separate sewn-on strips with their own fabric and
+  stitches. Patches (kangaroo pocket) are cut from pattern space via `CN.patch`.
+- Construction lines (pocket bags, fly J-stitch, yoke, back pockets) are SDFs in **pattern space**
+  (`jeans_details`), where a cutter marks them, so they follow the drape exactly.
+
+## 5. Layering
+
+1. Bottoms first, then tops.
+2. Worn garments are added to the slice hulls, so arrangement rings clear them and hem clearance
+   includes them.
+3. During the drape, only the garment body and its bands collide, through stand-in copies of the base
+   meshes (friction 0.6). Colliding with the subdivided, solidified mesh was 5× slower, and small
+   hardware (belt loops, buttons) snagged the tee into a ridge.
+4. After welding, `_resolve_layers` ray-casts against every evaluated worn part and feathers the push
+   (4 cm above an obstacle, 2 cm below).
+
+## 6. Known limits / next steps
+
+- The tee sleeve head still shows a soft fold over the shoulder in A-pose. A shaped (asymmetric) cap
+  front/back and posing the arm down before sewing are the next fixes.
+- Hood down: the neck/collar region of the hood lumps on the shoulders. More frames or a lower-bend
+  fleece would help.
+- Posing: garments are simulated in the neutral A-pose. The pathway for poses is: rig the body
+  (auto armature from landmarks), animate A-pose → target pose over 30 frames, and run the cloth with
+  the sewn garment as the start state.

@@ -1274,4 +1274,4 @@ def list_commands():
 
 # ---------------------------------------------------------------- extension modules
 # (imported last so they can register commands with @command)
-from . import api, nodetools, hairtools, shape, present, clothing, fabrics, shoes, patterns  # noqa: E402,F401
+from . import api, nodetools, hairtools, shape, present, clothing, fabrics, shoes, patterns, garment_qc, realtime  # noqa: E402,F401

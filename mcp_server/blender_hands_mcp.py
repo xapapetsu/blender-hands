@@ -613,11 +613,15 @@ def anatomy_check(landmarks_npy: str, sex: str = "female"):
 # ---------------------------------------------------------------- presentation & clothing
 @mcp.tool()
 def present_views(objects: Optional[list] = None, views: Optional[list] = None, height: int = 900,
-                  samples: int = 48, exposure: float = 1.0, lens: float = 85.0):
+                  samples: int = 48, exposure: float = 1.0, lens: float = 85.0, mode: str = "studio",
+                  frame: Optional[list] = None):
     """Turntable presentation sheet: FRONT, BACK, SIDE, QUARTER of the subject in a fixed studio
-    (cyclorama, 4 area lights, camera fixed; the subject rotates). Use for every review render."""
+    (cyclorama, 4 area lights, camera fixed; the subject rotates). Use for every review render.
+    mode: studio | clay (grey override: form only) | grazing (raking light: folds, seams, stucco)
+    | silhouette (black on white: outline/proportion) | sunset | overcast (lighting environments).
+    frame: [zmin, zmax] world heights for a close-up band (e.g. [-0.4, -0.1] for shoulders)."""
     r = _call("present_views", objects=objects, views=views or ["front", "back", "side", "quarter"],
-              height=height, samples=samples, exposure=exposure, lens=lens)
+              height=height, samples=samples, exposure=exposure, lens=lens, mode=mode, frame=frame)
     return Image(data=base64.b64decode(r["png_b64"]), format="png")
 
 
@@ -661,6 +665,39 @@ def shoes(body: str, style: str = "sneaker", color: Optional[list] = None, sole_
     """Generate a fitted pair of shoes: sneaker | runner | boot | flat | slide. Built from the foot:
     upper (bridged toe box), midsole with heel drop and toe spring, treaded outsole, laces."""
     return _txt(_call("shoes", body=body, style=style, color=color, sole_color=sole_color))
+
+
+@mcp.tool()
+def pattern_garment(body: str, kind: str, fit: str = "regular", fabric: Optional[str] = None,
+                    color: Optional[list] = None, name: Optional[str] = None, params: Optional[dict] = None):
+    """Sew a garment from 2-D pattern panels (Marvelous/CLO method on Blender cloth): draft panels
+    from body measurements + ease, mesh them isotropically, wrap around the body, connect seams
+    with sewing springs, simulate (gravity off while sewing), weld, press seams, add thickness,
+    bands, pockets and hardware. kind: tee | longsleeve | sweatshirt | hoodie | jeans | trousers |
+    shorts | skirt. fit (tops): fitted | regular | relaxed | oversized. fabric: jersey, heavy_jersey,
+    rib, fleece, denim, stretch_denim, twill, poplin, viscose, satin, canvas, nylon.
+    params: h (mesh size m), frames, cut (skinny|slim|straight|relaxed|wide), length (full|crop|
+    knee|shorts / skirt: mini|knee|midi|maxi), shape (pencil|aline|full), sleeve, neck, hood,
+    hood_down, pocket, hardware, jeans_details, layer. Garments already worn are layered under."""
+    return _txt(_call("pattern_garment", body=body, kind=kind, fit=fit, fabric=fabric, color=color,
+                      name=name, params=params))
+
+
+@mcp.tool()
+def garment_quality(garment: str, body: str = "Head"):
+    """Measurable quality report: strain vs pattern (pulling / crushing), stucco (crumple) share,
+    symmetry and periodicity of the drape (procedural-looking folds), stand-off, seam closure,
+    with the limits used and a root-cause hint for every failure."""
+    return _txt(_call("garment_quality", garment=garment, body=body))
+
+
+@mcp.tool()
+def garment_export(garments: list, body: str = "Head", out_dir: str = "/tmp/blender_hands/export",
+                   lods: Optional[list] = None, bake: bool = False, bake_size: int = 1024):
+    """Game-ready pathway: LOD0 (thickness+subdivision applied), decimated LODs, optional tangent
+    normal bake LOD0->lowest, skin weights from a rigged body, one .glb per LOD. Sources stay editable."""
+    return _txt(_call("garment_export", garments=garments, body=body, out_dir=out_dir,
+                      lods=lods or [1.0, 0.5, 0.2], bake=bake, bake_size=bake_size))
 
 
 @mcp.tool()

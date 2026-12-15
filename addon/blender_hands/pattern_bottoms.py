@@ -81,7 +81,9 @@ def draft_trousers(B, cut="skinny", length="full", rise=0.0):
         Kg = g["knee"] + ek
         Ag = g["ankle"] + ea
         if hem_z > m["knee"]:                                  # shorts: leg opening from thigh
-            Ag = g["thigh"] + et + 0.04
+            # leg opening from the thigh girth *at the hem* + a share of the thigh ease (a wider
+            # opening than the crotch-level width makes the inner hems meet under the crotch)
+            Ag = B.girth(hem_z, "leg", 1) + et * 0.6 + 0.01
             Kg = Ag
         fk = Kg / 4 + (-0.005 if front else 0.005)
         hf = Ag / 4 + (-0.005 if front else 0.005)
@@ -176,7 +178,8 @@ def arrange_trousers(B, panels, info, gap=0.006):
                 pt = PT.ring_point(Rt, st, arc * sd)
                 inward = 1.0 if which == "front" else -1.0
                 pt[:, 1] += inward * ext_e * 0.45
-                drop = ext_e * 0.85
+                # the extension wraps under the body: it may fall to just below the crotch, no further
+                drop = np.minimum(ext_e * 0.85, max(zq - (zc - 0.015), 0.0))
                 tb = np.clip((zq - (zc - 0.03)) / 0.06, 0, 1)
                 tb = tb * tb * (3 - 2 * tb)
                 p = pl * (1 - tb) + pt * tb
@@ -337,22 +340,37 @@ def make_skirt(B, fit, fabric, color, name, p):
                 ("side", hipc), ("waist_C", waist)]
         panels.append(Panel(nm, PT.mirror_half(half)))
     hem_z_eff = hem_z
+    polys = [PT.outline(p) for p in panels]
+
+    def total(v):
+        t = 0.0
+        for pl in polys:
+            x0, x1 = PT.row_extent(pl, v)
+            t += x1 - x0
+        return t
+    # stand-off per height on a grid, smoothed; below the hips the skirt hangs free, so the
+    # ring is the hip ring (never the legs) widened only as much as the flare needs
+    vmin = min(pl[:, 1].min() for pl in polys)
+    vg = np.arange(vmin, y_top + 0.006, 0.005)
+    offs = []
+    for v in vg:
+        z = hem_z + v
+        hull = B.slice_hull(max(z, m["hip"]))
+        per = PT.polylen(np.r_[hull, hull[:1]])
+        offs.append(max(0.006, (total(v) + 0.006 - per) / (2 * math.pi)))
+    offs = np.array(offs)
+    offs = np.array([offs[max(0, i - 4):i + 5].max() for i in range(len(offs))])
+    offs = np.convolve(np.pad(offs, 4, mode="edge"), np.ones(9) / 9, mode="valid")
 
     def mk(which):
         def f(V):
             out = np.zeros((len(V), 3))
             zs = hem_z_eff + V[:, 1]
-            w = max(np.abs(V[:, 0]).max(), 1e-3)
             for zq in np.unique(np.round(zs, 3)):
                 sel = np.round(zs, 3) == zq
-                hull = B.slice_hull(max(min(zq, top_z), m["knee"] if zq > m["knee"] else zq))
-                if hull is None:
-                    hull = B.slice_hull(m["hip"])
-                R, st = PT.ring_param(hull, 0.03, start=which, centre_x=m["cx"])
-                half = st[-1] / 2
-                rw = np.abs(V[sel, 0]).max() + 1e-3
-                if half < 2 * rw:
-                    R, st = PT.ring_param(hull, 0.03 + (2 * rw - half) / math.pi, start=which, centre_x=m["cx"])
+                hull = B.slice_hull(max(min(zq, top_z), m["hip"]))
+                R, st = PT.ring_param(hull, float(np.interp(zq - hem_z, vg, offs)), start=which,
+                                      centre_x=m["cx"])
                 pt = PT.ring_point(R, st, V[sel, 0])
                 out[sel, 0], out[sel, 1], out[sel, 2] = pt[:, 0], pt[:, 1], zq
             return out
