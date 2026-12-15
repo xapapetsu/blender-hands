@@ -44,3 +44,19 @@ Rule: the product is the *skill*; a one-off render is not evidence. Every fix mu
 3. 7B textile library: 20 materials (sim + shader presets), same-pattern shirt in silk/cotton/denim/
    leather clay test.
 4. 7D stretch garments (audit #3, #4), 7E finishing, 7C shaders, rig + pose tests, 9 outfits.
+
+## Session 2 (12-15)
+- 7A: sewn rib collar + neck-base neckline (F013), pitched cap (F012, low impact), cap targets 5.6 cm.
+- 7B: textiles.py — 23 textiles, virtual Cusick drape calibration (textile_calibration.json),
+  garments use library mechanics; stiff-textile sewing ramps; per-seam gap report in weld.
+- Solver limits found: bend>=200 tunnels (E002); low mass breaks tight garments (F016); garment cap
+  E=80 -> denim and leather now look alike in garments (limitation, see fabric_mechanics.md §0).
+- 7D first attempt: pattern-sewn compression leggings rejected (F015) -> stretch stays on shell path.
+- Regression: tee, longsleeve, skirt, jeans PASS with library mechanics.
+
+## Next
+1. 7B: separate denim vs leather in garments within the stable range: use compression stiffness
+   (buckling resistance) and shear as the differentiators instead of bending; per-region thickness.
+2. Add loose-woven regression cases (shorts relaxed, wide trousers) with library mechanics.
+3. 7D on the shell path: flatlock panel seams, bound edges, strain-from-girth shading, joint wrinkles.
+4. 7C shaders, 7E finishing (button-up shirt, zipper, buttons), rig + pose tests, 9 outfits.
