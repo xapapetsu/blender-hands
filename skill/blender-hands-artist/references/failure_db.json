@@ -326,13 +326,14 @@
   "root_cause": "(1) leaf outer edge ~equal to stand length: folded down it must lie on a circle ~(h_leaf-h_stand) larger -> needs +2pi*dh length; (2) without interfacing the folded leaf has no preferred roll -> chaotic",
   "repro": "pattern_garment shirt, seeds 1/2",
   "failed_fixes": [
-   "rectangular leaf +2 cm points"
+   "rectangular leaf +2 cm points",
+   "trapezoid leaf with uniform spread + 1.8 cm points (back fine, points ruffled)"
   ],
-  "fix": "fan-shaped leaf (+0.85*2pi*(dh+4mm)); build collar already folded; 'interfacing' vertex group with bending x12 so the as-built (pressed) fold is the bending rest shape",
+  "fix": "fan-shaped leaf (+0.85*2pi*(dh+4mm)); build collar already folded; 'interfacing' vertex group with bending x12 so the as-built (pressed) fold is the bending rest shape; leaf drafted as an annular sector (inner arc = stand, outer arc = +0.7*2pi*dh, radial ends) and placed in sector coordinates",
   "prevention": "draft_shirt_collar / bend_group",
-  "validation": "two seeds give the same folded collar; still bulky at the points (open)",
+  "validation": "seed 1: continuous roll, no ruffles front/back/side; reads rounded rather than pointed",
   "confidence": "supported",
-  "status": "partially fixed"
+  "status": "validated (rounded); pointed variant open"
  },
  {
   "id": "F019",
@@ -368,5 +369,24 @@
   "validation": "studio close-up: wet-look highlights gone, seams visible",
   "confidence": "supported (visual)",
   "status": "validated visually; needs lighting-environment check"
+ },
+ {
+  "id": "F021",
+  "symptom": "woven shirt balloons/tents forward from the bust; belly bulge",
+  "categories": [
+   "woven tops",
+   "shirts",
+   "jackets"
+  ],
+  "root_cause": "side seam drafted as a straight line underarm->hem; a stiff woven then hangs straight off the bust and hip clearance flares the hem",
+  "repro": "shirt regular cotton_poplin",
+  "failed_fixes": [
+   "chest ease 0.14 -> 0.11 (small effect)"
+  ],
+  "fix": "waist suppression: side seam curves to (waist girth + ease)/4 at the waist, by fit (fitted 0.8, regular 0.55, relaxed 0.25)",
+  "prevention": "draft option waist_shaping/waist_ease (default for shirts)",
+  "validation": "clay full sheet: balloon gone, defined waist front and back",
+  "confidence": "confirmed (A/B)",
+  "status": "validated"
  }
 ]

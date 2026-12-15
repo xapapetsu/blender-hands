@@ -373,14 +373,28 @@ def draft_shirt_collar(front, back, s, stand_h=0.03, leaf_h=0.046):
     # folded down, the leaf's outer edge lies on a circle ~ (h2 - h1) larger in radius than the stand
     # top: it needs ~2pi*(h2-h1)*k more length or it stands out like a funnel (F018). Real collars get
     # it from the leaf's curved (convex) neck edge; here: a fan-shaped leaf.
-    spread = 2 * math.pi * (h2 - h1 + 0.004) * 0.85
-    ext = 0.018 * s                                     # collar points beyond the stand ends
-    leaf = Panel("leaf", [("attach", np.array([[0.0, 0.0], [Lc, 0.0]])),
-                          ("lend_B", np.array([[Lc, 0.0], [Lc + spread / 2 + ext, h2]])),
-                          ("outer", np.array([[Lc + spread / 2 + ext, h2], [-spread / 2 - ext, h2]])),
-                          ("lend_A", np.array([[-spread / 2 - ext, h2], [0.0, 0.0]]))])
+    spread = 2 * math.pi * (h2 - h1 + 0.004) * 0.7
+    ext = 0.008 * s                                     # collar points beyond the stand ends
+    # annular sector: inner arc = stand length, outer arc = +spread; the ends are radial lines, so the
+    # points hang straight instead of fanning out (a straight trapezoid ruffled at the points, F018)
+    theta = spread / h2
+    R = Lc / theta
+    a0 = math.pi / 2 + theta / 2
+    arc = lambda r, n=40: np.c_[R + 0 * np.arange(n), np.zeros(n)]
+    angs = np.linspace(a0, a0 - theta, 41)
+    cx_, cy_ = Lc / 2, -R
+    inner = np.c_[cx_ + R * np.cos(angs), cy_ + R * np.sin(angs)]
+    outer = np.c_[cx_ + (R + h2) * np.cos(angs[::-1]), cy_ + (R + h2) * np.sin(angs[::-1])]
+    # point extensions: stretch the outer ends sideways a little along the arc tangent
+    outer[0, 0] += ext
+    outer[-1, 0] -= ext
+    leaf = Panel("leaf", [("attach", inner),
+                          ("lend_B", np.array([inner[-1], outer[0]])),
+                          ("outer", outer),
+                          ("lend_A", np.array([outer[-1], inner[0]]))])
     stand.meta = {"Lc": Lc, "h": h1}
-    leaf.meta = {"Lc": Lc, "h": h2, "spread": spread + 2 * ext}
+    leaf.meta = {"Lc": Lc, "h": h2, "spread": spread + 2 * ext, "R": R, "theta": theta, "a0": a0,
+                 "c": (Lc / 2, -R)}
     return stand, leaf
 
 
@@ -419,10 +433,13 @@ def arrange_shirt_collar(B, stand, leaf, front, back):
         return A + d * V[:, 1:2] + np.c_[rad * 0.002, np.zeros(len(V))]
 
     def fl(V):
-        sp_ = leaf.meta["spread"]
-        frac = V[:, 1] / leaf.meta["h"]
-        half_extra = (sp_ / 2) * frac
-        xf = (V[:, 0] + half_extra) / (Lc + 2 * half_extra)     # each row spans the whole collar
+        # sector coordinates: angle -> position along the collar, radius -> distance from the stand
+        mt = leaf.meta
+        rel = V - np.array(mt["c"])
+        ang = np.arctan2(rel[:, 1], rel[:, 0])
+        rr = np.linalg.norm(rel, axis=1) - mt["R"]
+        xf = (mt["a0"] - ang) / mt["theta"]
+        V = np.c_[xf * Lc, np.clip(rr, 0, None)]
         A, rad, d = at(xf)
         top = A + d * stand.meta["h"] + np.c_[rad * 0.002, np.zeros(len(V))]
         # folded down over the outside of the stand, rolling out onto the shoulders
@@ -517,6 +534,8 @@ def make_top(kind, B, fit, fabric, color, name, p):
         dr.setdefault("chest_ease", {"fitted": 0.08, "regular": 0.11, "relaxed": 0.18, "oversized": 0.3}[fit])
         dr.setdefault("shirttail", (0.035 * s_, 0.035 * s_))
         dr.setdefault("sleeve_ease", 0.07)
+        dr.setdefault("waist_shaping", {"fitted": 0.8, "regular": 0.55, "relaxed": 0.25, "oversized": 0.0}[fit])
+        dr.setdefault("waist_ease", {"fitted": 0.07, "regular": 0.12, "relaxed": 0.2, "oversized": 0.3}[fit])
         p = dict(p, draft=dr, neck=p.get("neck", "shirt"), length=p.get("length", "long"))
     length = p.get("length", "hip" if kind in ("tee", "longsleeve") else "long")
     hood = kind == "hoodie" and p.get("hood", True)

@@ -539,6 +539,28 @@ def _draft_top(B, fit="regular", length="hip", sleeve="short", neck="crew", g=No
     fnd = {"crew": 0.062, "scoop": 0.13, "v": 0.15, "shirt": 0.05}[neck] * s
     bnd = 0.022 * s
 
+    # waist suppression (woven shirts): the side seam curves in at the waist towards the measured
+    # waist girth + ease instead of running straight from underarm to hem (a straight side seam lets
+    # stiff wovens tent forward from the bust, F021)
+    wsup = o.get("waist_shaping", 0.0)
+    y_w = m["waist"] - hem_z
+
+    def side_curve(xh, yh, xu, yu):
+        if wsup <= 0 or not (yh < y_w < yu):
+            return np.array([[xh, yh], [xu, yu]])
+        x_lin = xh + (xu - xh) * (y_w - yh) / (yu - yh)
+        x_w_body = (B.girth(m["waist"]) + o.get("waist_ease", 0.10)) / 4
+        x_w = x_lin - wsup * max(0.0, x_lin - x_w_body)
+        pts = np.array([[xh, yh], [x_w, y_w], [xu, yu]])
+        # smooth: quadratic-like through the waist point
+        t = np.linspace(0, 1, 16)
+        seg1 = np.c_[np.interp(t, [0, 1], [xh, x_w]), np.interp(t, [0, 1], [yh, y_w])]
+        seg2 = np.c_[np.interp(t, [0, 1], [x_w, xu]), np.interp(t, [0, 1], [y_w, yu])][1:]
+        P = np.r_[seg1, seg2]
+        for _ in range(6):                                  # relax the corner at the waist
+            P[1:-1] = 0.5 * P[1:-1] + 0.25 * (P[:-2] + P[2:])
+        return P
+
     def bodice(neck_drop, y_top, scoop=0.0):
         # cross-front is narrower than cross-back: the front armhole is scooped deeper (else the front
         # carries a pleat of excess from shoulder to underarm)
@@ -553,7 +575,7 @@ def _draft_top(B, fit="regular", length="hip", sleeve="short", neck="crew", g=No
         else:
             hemc = np.array([[0, 0], [hw_hem, 0]])
         half = [("hem_C", hemc),
-                ("side", np.array([[hw_hem, hemc[-1, 1]], [hw, y_ua]])),
+                ("side", side_curve(hw_hem, hemc[-1, 1], hw, y_ua)),
                 ("armhole", arm),
                 ("shoulder", np.array([[sw, y_top - ss], [nw, y_top]])),
                 ("neck" if split_neck else "neck_C", neckc)]
