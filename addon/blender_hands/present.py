@@ -96,8 +96,11 @@ def _area(name, loc, target, size, power, color=(1, 1, 1)):
 
 @command()
 def present_views(objects=None, views=("front", "back", "side", "quarter"), height=900, samples=48,
-                  exposure=1.0, out=None, backdrop=0.18, lens=85.0, engine="CYCLES", focus_z=None):
-    """Render the subject from front/back/side/quarter with a fixed studio and return a labelled sheet."""
+                  exposure=1.0, out=None, backdrop=0.18, lens=85.0, engine="CYCLES", focus_z=None,
+                  mode="studio", frame=None):
+    """Render the subject from front/back/side/quarter with a fixed studio and return a labelled sheet.
+    mode: studio | clay (form only) | grazing (raking light reveals surface relief) | silhouette |
+    sunset (warm low sun + sky) | overcast (soft dome). frame: (zmin, zmax) to frame a region (close-ups)."""
     sc = bpy.context.scene
     objs = [bpy.data.objects[n] for n in objects] if objects else \
         [o for o in sc.objects if o.type in ("MESH", "CURVES", "CURVE", "SURFACE", "META", "FONT", "POINTCLOUD", "VOLUME") and o.visible_get() and not o.name.startswith(("_bh", STUDIO))]
@@ -106,13 +109,57 @@ def present_views(objects=None, views=("front", "back", "side", "quarter"), heig
     c = (lo + hi) / 2
     H = hi.z - lo.z
     W = max(hi.x - lo.x, hi.y - lo.y)
-    _cyclorama(lo, hi, backdrop)
-    s = H / 1.7                                   # scale light rig to subject height
+    body_lo, body_hi = lo.copy(), hi.copy()
+    if mode != "silhouette":
+        _cyclorama(lo, hi, backdrop)
+    s = (body_hi.z - body_lo.z) / 1.7             # scale light rig to subject height
     e = exposure * s * s * 0.26                  # calibrated: mid-grey card ~0.18 albedo reads ~sRGB 118
-    _area("_key", c + Vector((-1.6, -2.2, 1.6)) * s, c + Vector((0, 0, 0.15 * H)), 1.6 * s, 700 * e, (1.0, 0.96, 0.92))
-    _area("_fill", c + Vector((2.2, -1.6, 0.6)) * s, c, 2.2 * s, 260 * e, (0.94, 0.97, 1.0))
-    _area("_rim", c + Vector((1.2, 2.4, 1.9)) * s, c + Vector((0, 0, 0.25 * H)), 1.2 * s, 520 * e, (1.0, 0.95, 0.9))
-    _area("_rim2", c + Vector((-1.6, 2.2, 1.2)) * s, c, 1.2 * s, 300 * e)
+    world = sc.world or bpy.data.worlds.new("World")
+    sc.world = world
+    world.use_nodes = True
+    bg = next(n for n in world.node_tree.nodes if n.type == "BACKGROUND")
+    saved_world = (tuple(bg.inputs[0].default_value), bg.inputs[1].default_value)
+    vl = bpy.context.view_layer
+    saved_override = vl.material_override
+    if mode in ("studio", "clay"):
+        _area("_key", c + Vector((-1.6, -2.2, 1.6)) * s, c + Vector((0, 0, 0.15 * H)), 1.6 * s, 700 * e, (1.0, 0.96, 0.92))
+        _area("_fill", c + Vector((2.2, -1.6, 0.6)) * s, c, 2.2 * s, 260 * e, (0.94, 0.97, 1.0))
+        _area("_rim", c + Vector((1.2, 2.4, 1.9)) * s, c + Vector((0, 0, 0.25 * H)), 1.2 * s, 520 * e, (1.0, 0.95, 0.9))
+        _area("_rim2", c + Vector((-1.6, 2.2, 1.2)) * s, c, 1.2 * s, 300 * e)
+    elif mode == "grazing":
+        # one hard light almost parallel to the surface (camera-left, 12 deg elevation): any
+        # deformation, fold or seam relief throws a shadow; weak fill so shadows stay readable
+        _area("_rake", c + Vector((-3.2, -0.9, -0.05)) * s, c, 0.25 * s, 1400 * e, (1.0, 0.98, 0.95))
+        _area("_fill", c + Vector((2.2, -1.6, 0.6)) * s, c, 2.2 * s, 40 * e)
+    elif mode == "sunset":
+        sun_d = bpy.data.lights.new(STUDIO + "_sun", "SUN")
+        sun_d.energy = 4.5 * exposure
+        sun_d.color = (1.0, 0.72, 0.45)
+        sun_d.angle = math.radians(1.5)
+        sun = bpy.data.objects.new(STUDIO + "_sun", sun_d)
+        sc.collection.objects.link(sun)
+        sun.rotation_euler = (math.radians(78), 0, math.radians(-50))
+        bg.inputs[0].default_value = (0.35, 0.45, 0.7, 1)
+        bg.inputs[1].default_value = 0.55 * exposure
+    elif mode == "overcast":
+        bg.inputs[0].default_value = (0.85, 0.87, 0.9, 1)
+        bg.inputs[1].default_value = 1.1 * exposure
+    if mode in ("clay", "grazing") or mode == "silhouette":
+        ov = bpy.data.materials.get(STUDIO + "_clay") or bpy.data.materials.new(STUDIO + "_clay")
+        ov.use_nodes = True
+        pb = ov.node_tree.nodes.get("Principled BSDF")
+        if mode == "silhouette":
+            pb.inputs["Base Color"].default_value = (0, 0, 0, 1)
+            pb.inputs["Roughness"].default_value = 1.0
+            pb.inputs["Specular IOR Level"].default_value = 0.0
+            bg.inputs[0].default_value = (1, 1, 1, 1)
+            bg.inputs[1].default_value = 1.0
+        else:
+            pb.inputs["Base Color"].default_value = (0.42, 0.42, 0.42, 1)
+            pb.inputs["Roughness"].default_value = 0.65
+            pb.inputs["Specular IOR Level"].default_value = 0.5
+        if mode != "grazing":
+            vl.material_override = ov
     cam_d = bpy.data.cameras.new(STUDIO + "_cam")
     cam_d.lens = lens
     cam_d.sensor_fit = "VERTICAL"
@@ -137,6 +184,9 @@ def present_views(objects=None, views=("front", "back", "side", "quarter"), heig
         pass
     fov_v = 2 * math.atan(12 / lens)
     fit_h = H * 1.12
+    if frame is not None:
+        fit_h = (frame[1] - frame[0]) * 1.1
+        focus_z = 0.5 * (frame[0] + frame[1])
     dist = (fit_h / 2) / math.tan(fov_v / 2) + W / 2
     target = Vector((c.x, c.y, focus_z if focus_z is not None else c.z))
     tmp = os.path.join(tempfile.gettempdir(), "blender_hands")
@@ -164,6 +214,9 @@ def present_views(objects=None, views=("front", "back", "side", "quarter"), heig
             bpy.ops.render.render(write_still=True)
             paths.append(p)
     finally:
+        vl.material_override = saved_override
+        bg.inputs[0].default_value = saved_world[0]
+        bg.inputs[1].default_value = saved_world[1]
         pivot.rotation_euler = (0, 0, 0)
         bpy.context.view_layer.update()
         for o, (par, mw) in saved.items():
@@ -171,7 +224,7 @@ def present_views(objects=None, views=("front", "back", "side", "quarter"), heig
             o.matrix_world = mw
         _clear_studio()
     sheet = out or os.path.join(tmp, "present_sheet.png")
-    _sheet(paths, list(views), sheet)
+    _sheet(paths, [v if mode == "studio" else f"{v}  {mode}" for v in views], sheet)
     with open(sheet, "rb") as fh:
         return {"sheet": sheet, "views": paths, "png_b64": base64.b64encode(fh.read()).decode()}
 
