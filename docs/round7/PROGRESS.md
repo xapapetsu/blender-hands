@@ -60,3 +60,21 @@ Rule: the product is the *skill*; a one-off render is not evidence. Every fix mu
 2. Add loose-woven regression cases (shorts relaxed, wide trousers) with library mechanics.
 3. 7D on the shell path: flatlock panel seams, bound edges, strain-from-girth shading, joint wrinkles.
 4. 7C shaders, 7E finishing (button-up shirt, zipper, buttons), rig + pose tests, 9 outfits.
+
+## Session 3 (12-15)
+- F017: the stiffness ceiling was a timestep limit -> solver quality scales with bending; real
+  mass kept up to bend 1000. Denim vs leather now separate in clay. Stiff garments ~3x slower.
+- Regression suite now 6 cases incl. shorts_relaxed, trousers_wide: all PASS.
+- F020: compression/swim knit shader (matte knit, wales, stretch whitening). Activewear re-shaded.
+- 7E: woven button-up shirt (kind="shirt"): stand + fan-shaped leaf collar with interfacing
+  bend group (F018), CF placket patch, 4-hole buttons placed on the simulated surface, back yoke
+  (felled), barrel cuffs, curved shirt-tail hem; neck mask fix (F019).
+- Open on the shirt: collar bulky/ruffled at the points; body tents forward from the bust (stiff
+  poplin + ease) -> investigate front dart/bust ease distribution and chest ease 0.11.
+
+## Next
+1. Shirt body silhouette (tenting), collar points; buttonholes; then leather jacket (zip, lining,
+   2-piece sleeve) and summer dress (bias/flare, straps).
+2. 7D shell-path geometry: bound edges, joint compression wrinkles; two-piece swimsuit.
+3. 7C: macro renders + lighting environments for every textile; texture-scale consistency check.
+4. Rig + pose tests; regenerate 6 benchmark outfits + 3 new ones; production pathway checks.
