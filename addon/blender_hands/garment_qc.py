@@ -189,3 +189,202 @@ def garment_quality(garment, body="Head", fabric_kind=None):
     out["failures"] = [{"metric": a, "cause": b} for a, b in fails]
     out["pass"] = not fails
     return out
+
+
+# ---------------------------------------------------------------- forensic audit
+def _eval_world(ob):
+    """Evaluated mesh (thickness/subdiv applied) as world-space arrays + polygons."""
+    dg = bpy.context.evaluated_depsgraph_get()
+    ev = ob.evaluated_get(dg)
+    me = ev.to_mesh()
+    M = np.array(ob.matrix_world)
+    V = np.array([v.co[:] for v in me.vertices]) @ M[:3, :3].T + M[:3, 3]
+    F = [p.vertices[:] for p in me.polygons]
+    ev.to_mesh_clear()
+    return V, F
+
+
+def self_intersections(V, F, sample=None):
+    """Pairs of non-adjacent faces that intersect (BVH overlap)."""
+    bvh = BVHTree.FromPolygons([Vector(v) for v in V], F, all_triangles=False)
+    pairs = bvh.overlap(bvh)
+    bad = 0
+    Fs = [set(f) for f in F]
+    for a, b in pairs:
+        if a < b and not (Fs[a] & Fs[b]):
+            bad += 1
+    return bad
+
+
+def body_penetration(V, body_obj, max_d=0.05):
+    """Signed distance of garment points to the body surface (negative = inside the body)."""
+    from . import construction as CN
+    surf = CN.Surface(body_obj)
+    sd = np.full(len(V), np.nan)
+    for i, x in enumerate(V):
+        loc, n, _, dist = surf.nearest(Vector(x), max_d)
+        if loc is None:
+            continue
+        sd[i] = (Vector(x) - loc).dot(n)
+    return sd
+
+
+def islands(me):
+    bm = bmesh.new()
+    bm.from_mesh(me)
+    seen, count, sizes = set(), 0, []
+    for v in bm.verts:
+        if v in seen:
+            continue
+        stack, n = [v], 0
+        while stack:
+            x = stack.pop()
+            if x in seen:
+                continue
+            seen.add(x)
+            n += 1
+            stack.extend(e.other_vert(x) for e in x.link_edges)
+        count += 1
+        sizes.append(n)
+    bm.free()
+    return count, sorted(sizes, reverse=True)[:5]
+
+
+def boundary_loop_stats(me, X, body_obj):
+    """Each boundary loop: size, centroid height, perimeter, stand-off from the body (median/max)."""
+    from . import clothing as CL
+    bm = bmesh.new()
+    bm.from_mesh(me)
+    loops = CL._boundary_loops(bm)
+    out = []
+    from . import construction as CN
+    surf = CN.Surface(body_obj)
+    for lp in loops:
+        P = np.array([X[v.index] for v in lp])
+        per = float(np.linalg.norm(np.diff(np.r_[P, P[:1]], axis=0), axis=1).sum())
+        d = []
+        for p in P:
+            loc, n, _, dist = surf.nearest(Vector(p), 0.3)
+            d.append(dist if loc is not None else np.nan)
+        d = np.array(d)
+        out.append({"n": len(lp), "z": round(float(P[:, 2].mean()), 3), "x": round(float(P[:, 0].mean()), 3),
+                    "perimeter_m": round(per, 3), "standoff_med_mm": round(float(np.nanmedian(d)) * 1000, 1),
+                    "standoff_max_mm": round(float(np.nanmax(d)) * 1000, 1)})
+    bm.free()
+    return out
+
+
+def panel_standoff(me, X, d):
+    """Stand-off (mm) per pattern panel and, for sleeves, the cap zone vs the rest."""
+    at = me.attributes.get("panel")
+    if at is None:
+        return {}
+    pid = np.array([a.value for a in at.data])
+    pv = np.array([a.value for a in me.attributes["pv"].data]) if "pv" in me.attributes else None
+    res = {}
+    for k in np.unique(pid):
+        s = pid == k
+        r = {"p50": round(float(np.nanmedian(d[s])) * 1000, 1), "p95": round(float(np.nanpercentile(d[s], 95)) * 1000, 1)}
+        if pv is not None:
+            top = s & (pv > np.nanpercentile(pv[s], 85))
+            r["top15pct_p95"] = round(float(np.nanpercentile(d[top], 95)) * 1000, 1)
+        res[int(k)] = r
+    return res
+
+
+@command(mutates=False)
+def garment_audit(garment, body="Head", self_isect=True):
+    """Forensic numbers for one garment (+ its sewn-on parts): body penetration (garment inside
+    skin), self-intersections of the evaluated (thick) mesh, inverted faces, islands, boundary loops
+    (openings: stand-off, perimeter), stand-off per panel (sleeve cap zone), strain, solidify
+    thickness. Masks are removed while measuring."""
+    from . import clothing as CL
+    ob = _obj(garment)
+    body_obj = _obj(body)
+    out = {"garment": ob.name}
+    with CL._NoMask(body_obj):
+        me = ob.data
+        Xb = np.array([v.co[:] for v in me.vertices]) @ np.array(ob.matrix_world)[:3, :3].T + \
+            np.array(ob.matrix_world)[:3, 3]
+        sd = body_penetration(Xb, body_obj, 0.08)
+        out["base_inside_body_pct"] = round(float(np.nanmean(sd < -0.001) * 100), 2)
+        out["base_standoff_mm_p50"] = round(float(np.nanmedian(sd)) * 1000, 1)
+        d = np.abs(sd)
+        out["panels"] = panel_standoff(me, Xb, d)
+        out["openings"] = boundary_loop_stats(me, Xb, body_obj)
+        n_isl, sizes = islands(me)
+        out["islands"] = n_isl
+        # inverted faces: face normal pointing into the body
+        from . import construction as CN
+        surf = CN.Surface(body_obj)
+        inv = 0
+        for p in me.polygons:
+            c = ob.matrix_world @ p.center
+            loc, n, _, _ = surf.nearest(c, 0.15)
+            if loc is not None and (ob.matrix_world.to_3x3() @ p.normal).dot(n) < -0.2:
+                inv += 1
+        out["inverted_face_pct"] = round(inv / max(len(me.polygons), 1) * 100, 2)
+        sol = next((m for m in ob.modifiers if m.type == "SOLIDIFY"), None)
+        out["thickness_mm"] = round(sol.thickness * 1000, 2) if sol else 0.0
+        parts = {}
+        for ch in ob.children:
+            if ch.type != "MESH":
+                continue
+            Vc, Fc = _eval_world(ch)
+            sdc = body_penetration(Vc[:: max(1, len(Vc) // 3000)], body_obj, 0.05)
+            sol_c = next((m for m in ch.modifiers if m.type == "SOLIDIFY"), None)
+            parts[ch.name] = {"inside_body_pct": round(float(np.nanmean(sdc < -0.0005) * 100), 2),
+                              "standoff_mm_p50": round(float(np.nanmedian(sdc)) * 1000, 1),
+                              "thickness_mm": round(sol_c.thickness * 1000, 2) if sol_c else 0.0}
+        out["parts"] = parts
+        if self_isect:
+            V, F = _eval_world(ob)
+            out["eval_faces"] = len(F)
+            out["self_intersecting_pairs"] = self_intersections(V, F)
+        st = strain(me)
+        if st is not None and len(st):
+            out["strain"] = {q: round(float(np.percentile(st, q)), 3) for q in (5, 50, 95)}
+    return out
+
+
+def paint_strain(ob, lo=0.85, hi=1.25):
+    """Per-face-corner colour attribute 'bh_strain' from 3D/pattern edge-length ratio:
+    blue = compressed (< lo), white = 1.0, red = stretched (> hi). Diagnostic only."""
+    me = ob.data
+    lay = me.uv_layers.get("grain")
+    if lay is None:
+        return None
+    col = me.color_attributes.get("bh_strain") or me.color_attributes.new("bh_strain", "FLOAT_COLOR", "CORNER")
+    for poly in me.polygons:
+        li = list(poly.loop_indices)
+        r = []
+        for a, b in zip(li, li[1:] + li[:1]):
+            va, vb = me.loops[a].vertex_index, me.loops[b].vertex_index
+            l2 = (Vector(lay.data[a].uv) - Vector(lay.data[b].uv)).length
+            if l2 > 1e-6:
+                r.append((me.vertices[va].co - me.vertices[vb].co).length / l2)
+        s = max(r, key=lambda x: abs(math.log(x))) if r else 1.0
+        if s >= 1:
+            t = min((s - 1) / (hi - 1), 1.0)
+            c = (1.0, 1 - t, 1 - t, 1)
+        else:
+            t = min((1 - s) / (1 - lo), 1.0)
+            c = (1 - t, 1 - t * 0.6, 1.0, 1)
+        for l in li:
+            col.data[l].color = c
+    return col.name
+
+
+def diag_material(attr="bh_strain"):
+    m = bpy.data.materials.get("BH_Diag_" + attr) or bpy.data.materials.new("BH_Diag_" + attr)
+    m.use_nodes = True
+    nt = m.node_tree
+    nt.nodes.clear()
+    a = nt.nodes.new("ShaderNodeAttribute")
+    a.attribute_name = attr
+    bs = nt.nodes.new("ShaderNodeBsdfPrincipled")
+    bs.inputs["Roughness"].default_value = 0.7
+    o = nt.nodes.new("ShaderNodeOutputMaterial")
+    nt.links.new(a.outputs["Color"], bs.inputs["Base Color"])
+    nt.links.new(bs.outputs[0], o.inputs[0])
+    return m

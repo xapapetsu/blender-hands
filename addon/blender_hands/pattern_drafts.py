@@ -300,6 +300,7 @@ def make_top(kind, B, fit, fabric, color, name, p):
     length = p.get("length", "hip" if kind in ("tee", "longsleeve") else "long")
     hood = kind == "hoodie" and p.get("hood", True)
     panels, info = PT.draft_top(B, fit, length=length, sleeve=p.get("sleeve", sleeve), neck=p.get("neck", "crew"),
+                                opts=p.get("draft"),
                                 split_neck=hood)
     PT.arrange_top(B, panels, info, gap=p.get("gap", 0.03))
     seams = list(PT.SEAMS_TOP) + _cap_seams(panels, None)
@@ -334,6 +335,11 @@ def make_top(kind, B, fit, fabric, color, name, p):
     finfo, X, hd = _finish(ob, B, data, fabric, PT.SHADER_OF[fabric], color, name, fams, hem, bands, mech=mech)
     if kind == "hoodie" and p.get("pocket", True):
         finfo["parts"].append(_kangaroo_pocket(ob, B, fabric, color, name))
+    import json as _json
+    ob["bh_draft"] = _json.dumps({k: (float(v) if isinstance(v, (float, np.floating)) else v)
+                                  for k, v in info.items() if isinstance(v, (int, float, str, np.floating))})
+    ob["bh_spec"] = _json.dumps({"kind": kind, "fit": fit, "fabric": fabric, "length": length,
+                                 "sleeve": p.get("sleeve", sleeve)})
     res = {"object": ob.name, "kind": kind, "fit": fit, "fabric": fabric, "verts": len(ob.data.vertices),
            "sewing_edges": data["sew_edges"], **sim, **finfo,
            "draft": {k: round(v, 4) if isinstance(v, float) else v for k, v in info.items()}}

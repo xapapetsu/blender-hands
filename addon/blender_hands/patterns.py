@@ -164,11 +164,20 @@ def mesh_panel(panel, h, rng):
             keep[i0:i0 + 2000] = d > 0.6 * h
         pts = pts[keep]
     V = np.r_[B, pts]
-    tri = Delaunay(V).simplices
-    cen = V[tri].mean(1)
-    ok = path.contains_points(cen)
-    e = np.linalg.norm(V[tri] - V[np.roll(tri, 1, axis=1)], axis=2).max(1)
-    tri = tri[ok & (e < 2.6 * h)]
+    try:
+        # constrained Delaunay: every boundary edge is kept (an unconstrained Delaunay dropped sliver
+        # triangles at concave seam curves -> 1-2 cm holes along side seams, see failure_db F008);
+        # 'Y' forbids Steiner points on the boundary so seam vertex counts stay paired
+        import triangle as _tr
+        segs = np.c_[np.arange(nb), (np.arange(nb) + 1) % nb]
+        T = _tr.triangulate({"vertices": V, "segments": segs}, "pYq28")
+        V, tri = np.asarray(T["vertices"]), np.asarray(T["triangles"])
+    except ImportError:
+        tri = Delaunay(V).simplices
+        cen = V[tri].mean(1)
+        ok = path.contains_points(cen)
+        e = np.linalg.norm(V[tri] - V[np.roll(tri, 1, axis=1)], axis=2).max(1)
+        tri = tri[ok & (e < 2.6 * h)]
     # relax interior vertices (area-uniform triangles)
     nbrs = [set() for _ in range(len(V))]
     for t in tri:
@@ -322,6 +331,45 @@ def ring_point(R, s, arc):
 
 
 # ------------------------------------------------------------------ drafts
+def arm_girth_profile(B, step=0.01):
+    """True arm girth along the arm (convex hull of a thin slab perpendicular to the axis, arm
+    vertices only), averaged over both arms. The old estimate (median 'radius' x 0.8) under-read the
+    upper arm by 10-30 %, so sleeves were drafted too narrow and simulated 40 % stretched (F009)."""
+    from scipy.spatial import ConvexHull
+    P = B.P[:B.n_body]
+    arm = B.is_arm[:B.n_body]
+    out = []
+    for key in B.m["arms"]:
+        a = B.m["arms"][key]
+        C = np.array(a["centerline"])
+        arc = np.array(a["arc"])
+        prof = []
+        for t in np.arange(0.0, arc[-1], step):
+            j = int(np.clip(np.searchsorted(arc, t), 1, len(C) - 2))
+            ax = C[j + 1] - C[j - 1]
+            ax /= np.linalg.norm(ax) + 1e-12
+            d = (P - C[j]) @ ax
+            s = (np.abs(d) < 0.005) & (np.linalg.norm(P - C[j], axis=1) < 0.09) & arm
+            if s.sum() < 6:
+                prof.append(np.nan)
+                continue
+            q = P[s] - C[j]
+            q = q - np.outer(q @ ax, ax)
+            u = np.cross(ax, [0, 0, 1.0])
+            u /= np.linalg.norm(u) + 1e-12
+            w = np.cross(ax, u)
+            try:
+                prof.append(ConvexHull(np.c_[q @ u, q @ w]).area)
+            except Exception:
+                prof.append(np.nan)
+        out.append(np.array(prof))
+    n = min(len(p) for p in out)
+    G = np.nanmean(np.vstack([p[:n] for p in out]), axis=0)
+    t = np.arange(n) * step
+    ok = ~np.isnan(G)
+    return np.c_[t[ok], G[ok]]
+
+
 def _measures(B):
     m = B.m
     s = m["height"] / 1.65
@@ -336,6 +384,7 @@ def _measures(B):
     sel = (arcA > 0.05) & (arcA < 0.13)
     g["upper_arm"] = 2 * math.pi * float(np.median(R[sel] if sel.any() else R[1:3])) * 0.8   # radius is a p90 -> girth
     g["wrist_t"] = a["wrist_t"]
+    g["arm_girth"] = arm_girth_profile(B)                  # (t, girth) from true cross-section hulls
     g["sh_x"] = abs(C[0][0] - m["cx"])
     # acromion height: top of the body surface above the shoulder point (not the arm axis start)
     P = B.P[:B.n_body]
@@ -372,20 +421,26 @@ def _measures(B):
     return g
 
 
-TOP_EASE = {"fitted": (0.04, 0.02, 0.02, 0.11), "regular": (0.10, 0.03, 0.035, 0.09),
+TOP_EASE = {"fitted": (0.04, 0.032, 0.02, 0.11), "regular": (0.10, 0.025, 0.05, 0.09),
             "relaxed": (0.18, 0.06, 0.09, 0.075), "oversized": (0.30, 0.10, 0.14, 0.05)}
-#            chest ease, armhole depth add, sleeve ease, cap height
+#            chest ease, armhole depth add, sleeve ease (over the TRUE arm girth + solver clearance),
+#            nominal cap height (cap now follows from armhole length; see sleeve_engineering.md)
+# Calibrated by the round-7 sleeve bench (A-pose sim): sleeve weft strain p50 <= ~1.1, no cap puff.
 
 
 def draft_top(B, fit="regular", length="hip", sleeve="short", neck="crew", g=None, split_neck=False,
-              p_front_adj=-0.004):
+              p_front_adj=-0.004, opts=None):
     """Bodice front/back + sleeve blocks for knit tops (tee, long-sleeve, sweatshirt)."""
     m = B.m
     g = g or _measures(B)
     s = g["s"]
+    o = opts or {}
     ce, ad_add, se, cap = TOP_EASE[fit]
+    se = o.get("sleeve_ease", se)
+    ad_add = o.get("armhole_drop", ad_add)
     hw = (g["bust"] + ce) / 4                       # quarter girth = half panel width
     drop = {"fitted": -0.008, "regular": -0.004, "relaxed": 0.03, "oversized": 0.06}[fit]  # set-in seam at the acromion
+    drop = o.get("shoulder_drop", drop)
     sw = g["sh_x"] + drop                            # half shoulder width (dropped for loose fits)
     nw = g["neck"] / 6 + 0.012
     top_z = g["neck_side_z"] + 0.004               # side-neck point sits on the trapezius
@@ -424,23 +479,37 @@ def draft_top(B, fit="regular", length="hip", sleeve="short", neck="crew", g=Non
                 ("shoulder", np.array([[sw, y_top - ss], [nw, y_top]])),
                 ("neck" if split_neck else "neck_C", neckc)]
         return mirror_half(half)
-    front = Panel("front", bodice(fnd, L_front, scoop=0.012 * s))
+    front = Panel("front", bodice(fnd, L_front, scoop=o.get("front_scoop", 0.012) * s))
     back = Panel("back", bodice(bnd, L_back, scoop=-0.004 * s))
     arm_len = polylen(front.seg("armhole_R")) + polylen(back.seg("armhole_R"))
     # sleeve block: width from upper arm + ease, cap height solved so cap length = armhole + ease
-    sw2 = (g["upper_arm"] + se) / 2
+    # sleeve width from the largest true arm girth the sleeve passes (+ ease + the cloth solver's
+    # collision clearance, which takes 2*pi*(distance) of circumference out of every tube)
+    AG = g["arm_girth"]
+    sim_clear = 2 * math.pi * 0.0045
+    sel_ = (AG[:, 0] >= 0.02) & (AG[:, 0] <= 0.12)
+    sw2 = (float(AG[sel_, 1].max()) + se + sim_clear) / 2
+    girth_at = lambda t: float(np.interp(t, AG[:, 0], AG[:, 1]))
     L_sl = {"short": 0.19 * s, "elbow": 0.30 * s, "long": g["wrist_t"] + 0.035}[sleeve] + drop
     hem_half = sw2 * (0.92 if sleeve == "short" else 0.55 if sleeve == "long" else 0.8)
-    cap_ease = 0.95 if fit != 'fitted' else 0.98     # knit sleeve heads are eased *in* (stretched) slightly
+    cap_ease = o.get("cap_ease", 0.95 if fit != 'fitted' else 0.98)  # knit heads are eased *in* slightly
 
     # long-sleeve cuff opening from the wrist girth (+ ease by fit), not a fraction of the bicep:
     # once the bicep is widened for a low A-pose cap, a fractional hem turns into a bell sleeve
     arm = m["arms"]["L"]
     r_w = float(np.interp(g["wrist_t"], np.array(arm["arc"]), np.array(arm["radius"])))
-    wrist_half = (2 * math.pi * r_w + {"fitted": 0.035, "regular": 0.05, "relaxed": 0.07, "oversized": 0.09}[fit]) / 2
+    g["wrist_girth"] = girth_at(g["wrist_t"] - 0.01) if g["wrist_t"] - 0.01 < AG[-1, 0] else 2 * math.pi * r_w
+    wrist_half = (g["wrist_girth"] + {"fitted": 0.035, "regular": 0.05, "relaxed": 0.07, "oversized": 0.09}[fit]) / 2
 
     def sleeve_segs(ch, sw2):
-        hem_half = sw2 * (0.92 if sleeve == "short" else 0.8) if sleeve != "long" else min(sw2 * 0.8, wrist_half)
+        # hem opening: the arm girth where the hem lands (+ ease share + solver clearance); a short
+        # sleeve tapers only slightly, a long sleeve closes to the wrist
+        t_hem = max(L_sl - ch - 0.01, 0.02)
+        need = (girth_at(t_hem) + se * 0.6 + sim_clear) / 2
+        if sleeve == "long":
+            hem_half = max(min(sw2 * 0.8, wrist_half), (g["wrist_girth"] + sim_clear) / 2)
+        else:
+            hem_half = min(sw2, max(need, sw2 * 0.85))
         capR = bezier((sw2, L_sl - ch), (sw2 * 0.62, L_sl - ch + ch * 0.12), (sw2 * 0.42, L_sl), (0, L_sl), 20)
         return [("hem_C", np.array([[0, 0], [hem_half, 0]])),
                 ("underarm", np.array([[hem_half, 0], [sw2, L_sl - ch]])),
@@ -460,8 +529,12 @@ def draft_top(B, fit="regular", length="hip", sleeve="short", neck="crew", g=Non
     # cap than a hanging arm; a tall cap stands up as a puff. Lower cap -> wider sleeve (action sleeve).
     min_cap = {"fitted": 0.06, "regular": 0.042, "relaxed": 0.035, "oversized": 0.028}[fit] * s
     max_cap = min_cap * 1.12
-    if ch < min_cap:
-        # a cap that low cannot be sewn into this armhole: narrow the sleeve until it matches
+    if "cap_height" in o:                 # experiment / spec override: exact cap height, width solved
+        min_cap = max_cap = o["cap_height"] * s
+    sw2_body = sw2
+    if ch < min_cap and "cap_height" in o:
+        # experiment override only: narrow the sleeve until the requested cap fits the armhole.
+        # Production never narrows below the arm (F009): a low cap simply means a wider sleeve.
         lo_w, hi_w = 0.05, sw2
         for _ in range(30):
             mid = 0.5 * (lo_w + hi_w)
@@ -491,7 +564,9 @@ def draft_top(B, fit="regular", length="hip", sleeve="short", neck="crew", g=Non
             ("cap_L", mir(half[2][1])[::-1]), ("underarm_L", mir(half[1][1])[::-1])]
     sleeves = [Panel("sleeve_L", segs), Panel("sleeve_R", [(n, p.copy()) for n, p in segs])]
     info = {"hem_z": hem_z, "top_z": top_z, "L": Lb, "L_front": L_front, "L_back": L_back, "half_width": hw, "sleeve_len": L_sl,
-            "cap_height": 0.5 * (lo + hi), "armhole": arm_len, "fit": fit}
+            "cap_height": 0.5 * (lo + hi), "armhole": arm_len, "fit": fit,
+            "sleeve_bicep": 2 * sw2, "sleeve_hem": 2 * float(np.abs(half[0][1][:, 0]).max()),
+            "cap_len": 2 * polylen(half[2][1]), "shoulder_x": sw}
     return [front, back] + sleeves, info
 
 

@@ -1,0 +1,158 @@
+[
+ {
+  "id": "F001",
+  "symptom": "9 cm 'wings' at trouser hips",
+  "categories": [
+   "trousers"
+  ],
+  "root_cause": "arrangement ring started at min/max y (off-centre on flat belly/buttocks) -> front/back panels overlapped at one side seam",
+  "repro": "ring_param(start='front') using argmin y on body with flat front",
+  "failed_fixes": [],
+  "fix": "start ring at the mid-sagittal crossing (centre_x)",
+  "prevention": "ring_param(..., centre_x=m['cx']) for torso rings",
+  "validation": "presim sew gap per seam < 5 cm; clay back view",
+  "confidence": "confirmed (measured sew gap 0.15->0.05 m)",
+  "status": "validated"
+ },
+ {
+  "id": "F002",
+  "symptom": "holes/dark diamonds along welded seams",
+  "categories": [
+   "all pattern garments"
+  ],
+  "root_cause": "back panels wrapped wrong side out (mirrored winding) -> Solidify offsets opposite",
+  "repro": "panel drafted front-view mapped onto back ring",
+  "failed_fixes": [
+   "seam pressing alone"
+  ],
+  "fix": "per-panel orientation test vs body normals; flip winding + mirror grain u",
+  "prevention": "build_garment always checks outward orientation",
+  "validation": "clay close-up of side seam; boundary loops == openings",
+  "confidence": "confirmed",
+  "status": "validated"
+ },
+ {
+  "id": "F003",
+  "symptom": "standing flap at tee shoulder seam",
+  "categories": [
+   "tops"
+  ],
+  "root_cause": "side-neck point assumed at neck height (4 cm above trapezius)",
+  "repro": "top_z = m['neck']",
+  "failed_fixes": [],
+  "fix": "measure side-neck z and shoulder slope on body",
+  "prevention": "_measures neck_side_z / shoulder_slope",
+  "validation": "side clay close-up",
+  "confidence": "confirmed (measured 4 cm)",
+  "status": "validated"
+ },
+ {
+  "id": "F004",
+  "symptom": "puffed sleeve caps",
+  "categories": [
+   "tops"
+  ],
+  "root_cause": "HYPOTHESIS chain: (a) cap height for hanging arm in A-pose sim; (b) cap edge snapped onto armhole while interior lagged (stretched strip)",
+  "repro": "tee regular, cap 7 cm, attach r=0.14",
+  "failed_fixes": [
+   "cap ease 1.03->1.0->0.95 (small effect)",
+   "attach radius 0.4 (no effect)"
+  ],
+  "fix": "lower cap (4.2 cm*s) + lofted placement onto armhole",
+  "prevention": "loft_map in arrange_top",
+  "validation": "clay quarter view; sleeve strain p95 5.6->~1.4",
+  "confidence": "partially verified; user still reports inflated/angular shoulders -> reopened in round 7",
+  "status": "reopened"
+ },
+ {
+  "id": "F005",
+  "symptom": "tee hem crumpled ring over jeans waistband",
+  "categories": [
+   "layered tops"
+  ],
+  "root_cause": "cloth snagging on belt-loop/band stand-ins + high friction",
+  "repro": "collide with band children, friction 2-8",
+  "failed_fixes": [
+   "friction 3"
+  ],
+  "fix": "collide only with garment body stand-in, friction 0.6; resolve parts post-weld",
+  "prevention": "pattern_garment stand-ins",
+  "validation": "layered tee clay",
+  "confidence": "confirmed (A/B)",
+  "status": "validated"
+ },
+ {
+  "id": "F006",
+  "symptom": "render OOM with hoodie+trousers",
+  "categories": [
+   "all"
+  ],
+  "root_cause": "Subsurf on all-triangle mesh: OpenSubdiv 2.7 GB for 22k tris",
+  "repro": "eval Trousers with Subsurf quality 3",
+  "failed_fixes": [
+   "uv_smooth NONE (1.9 GB)"
+  ],
+  "fix": "join_triangles to quads + subsurf quality 2",
+  "prevention": "_finish quad conversion",
+  "validation": "rss measured 2.7 GB -> 0.9 GB",
+  "confidence": "confirmed",
+  "status": "validated"
+ },
+ {
+  "id": "F007",
+  "symptom": "shorts look like bloomers, crotch hanging",
+  "categories": [
+   "shorts",
+   "trousers"
+  ],
+  "root_cause": "leg opening (thigh+ease+4cm) wider than crotch-level width; inner hems meet under crotch",
+  "repro": "shorts relaxed",
+  "failed_fixes": [
+   "limit crotch drop"
+  ],
+  "fix": "opening from girth at hem height + 0.6*ease",
+  "prevention": "draft_trousers",
+  "validation": "clay front",
+  "confidence": "confirmed",
+  "status": "validated"
+ },
+ {
+  "id": "F008",
+  "symptom": "1-2 cm slit holes along side seams (skirt 12, trousers/shorts/jeans 1-5, longsleeve neck); solidify rims self-intersect there",
+  "categories": [
+   "all pattern garments"
+  ],
+  "root_cause": "unconstrained Delaunay in mesh_panel dropped sliver boundary triangles at concave seam curves (centroid outside polygon) -> boundary vertex left with a skipping edge",
+  "repro": "skirt A-line side seam (concave hip curve), h=0.011",
+  "failed_fixes": [],
+  "fix": "constrained Delaunay (python 'triangle', flags pYq28: keep all segments, no boundary Steiner points)",
+  "prevention": "mesh_panel uses triangle when installed; garment_audit lists openings (n<=4 => seam hole)",
+  "validation": "skirt openings 14 -> 2 (waist+hem); self-intersecting pairs 131 -> 0",
+  "confidence": "confirmed (A/B same seed)",
+  "status": "validated"
+ },
+ {
+  "id": "F009",
+  "symptom": "inflated/angular shoulders, sleeve caps puffing, sleeves riding up (hem 8-9 cm along arm instead of 12), strain map: whole sleeve red",
+  "categories": [
+   "tee",
+   "longsleeve",
+   "sweatshirt",
+   "hoodie",
+   "all set-in sleeves"
+  ],
+  "root_cause": "sleeves drafted narrower than the arm: upper-arm girth estimated as 0.8*2pi*median 'radius' (0.247) vs true cross-section hull girth 0.27-0.28 at the armpit; plus the cloth solver's collision clearance removes ~2pi*4.5mm=2.8 cm of usable circumference. Sleeves simulated 37-44 % stretched circumferentially and 14-18 % lengthwise (bodice ~0 %). Tension pulls the cap seam into ridges",
+  "repro": "tee regular on head_fit; r7/dirstrain.py shows sleeve weft p50 1.37-1.44",
+  "failed_fixes": [
+   "cap ease 1.03->0.95",
+   "cap height 7->4.2 cm",
+   "attach radius 0.14/0.4",
+   "lofted placement (fixed initial stretch but not the undersized pattern)"
+  ],
+  "fix": "arm_girth_profile() true hull girths; sleeve width = max girth over the first 12 cm + ease + 2pi*4.5mm; hem from girth at the hem position; never narrow a sleeve below the arm to fit a cap",
+  "prevention": "directional strain check in sleeve bench: sleeve weft p50 must be <= 1.08",
+  "validation": "pending sweep2",
+  "confidence": "root cause confirmed by measurement (directional strain, girth profile); fix pending verification",
+  "status": "fix implemented, verifying"
+ }
+]
