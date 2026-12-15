@@ -1,0 +1,126 @@
+{
+ "density_per_cm2": {
+  "typical": 223,
+  "range": [
+   175,
+   300
+  ],
+  "source": "Harvard BioNumbers 116431"
+ },
+ "diameter_um": {
+  "typical": 70,
+  "range": [
+   50,
+   100
+  ],
+  "east_asian_typical": 80,
+  "source": "Cottington 1977; Loussouarn 2016"
+ },
+ "total_fibres": {
+  "range": [
+   100000,
+   150000
+  ]
+ },
+ "growth_cm_per_month": {
+  "typical": 1.0,
+  "range": [
+   0.6,
+   3.4
+  ]
+ },
+ "coverage_ratio_target": [
+  0.6,
+  1.5
+ ],
+ "volume_shell_cm": {
+  "short": [
+   0.5,
+   1.5
+  ],
+  "medium": [
+   1.0,
+   3.0
+  ],
+  "long_loose": [
+   1.5,
+   4.0
+  ]
+ },
+ "tip_radius_fraction": [
+  0.15,
+  0.25
+ ],
+ "flyaway_fraction": [
+  0.02,
+  0.05
+ ],
+ "clump_tip_factor": {
+  "sleek": [
+   0.3,
+   0.6
+  ],
+  "piecey": [
+   0.7,
+   0.95
+  ]
+ },
+ "length_cv_min_for_layered_cut": 0.25,
+ "sections_shag": {
+  "bangs": {
+   "length_cm": [
+    9,
+    18
+   ],
+   "flow": "from part, sweep to sides, drape on face, floor near eye/cheek"
+  },
+  "frame": {
+   "length_cm": [
+    15,
+    20
+   ],
+   "flow": "down in front of ear to jaw"
+  },
+  "side": {
+   "length_cm": [
+    12,
+    17
+   ],
+   "flow": "back over/behind ear on the tucked side"
+  },
+  "crown": {
+   "length_cm": [
+    16,
+    22
+   ],
+   "flow": "away from part, root lift"
+  },
+  "back": {
+   "length_cm": [
+    13,
+    20
+   ],
+   "flow": "down, layered (higher roots longer), ends flicked out"
+  }
+ },
+ "principled_hair": {
+  "roughness": [
+   0.25,
+   0.4
+  ],
+  "radial_roughness": [
+   0.3,
+   0.5
+  ],
+  "coat_human": [
+   0.0,
+   0.1
+  ],
+  "ior": 1.55,
+  "melanin_black": [
+   0.95,
+   1.0
+  ],
+  "dyed": "use COLOR parametrization"
+ }
+}

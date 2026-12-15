@@ -1,0 +1,587 @@
+"""MCP bridge: exposes Blender Hands to an AI client (Claude Desktop, Claude Code, ...).
+
+Run:  python blender_hands_mcp.py            (talks to Blender on 127.0.0.1:9876)
+Env:  BLENDER_HANDS_HOST, BLENDER_HANDS_PORT
+
+The loop it is built for:  look -> point (pick / box_select) -> act -> look again.
+"""
+import base64
+import io
+import json
+import os
+import socket
+import threading
+from typing import Optional
+
+import numpy as np
+from PIL import Image as PILImage
+from PIL import ImageDraw, ImageFont
+
+try:  # mcp >= 2
+    from mcp.server.mcpserver import Image, MCPServer as _Server
+except ImportError:  # mcp 1.x
+    from mcp.server.fastmcp import FastMCP as _Server, Image
+
+HOST = os.environ.get("BLENDER_HANDS_HOST", "127.0.0.1")
+PORT = int(os.environ.get("BLENDER_HANDS_PORT", "9876"))
+
+INSTRUCTIONS = """You are modeling in a live Blender scene the way a person does in Edit Mode.
+Work in a loop: LOOK at the model, POINT at what you want (pick a pixel / drag a box in a view
+image, or describe it: side/normal/loop), ACT (extrude, inset, loop_cut, bevel, transform, sculpt),
+then LOOK again before the next step. Selected geometry is drawn orange.
+Pixel coordinates are per view tile, origin top-left, as shown on the rulers.
+Blender is Z-up; the front view looks toward +Y (so +X is to the right, +Z up).
+Block out big forms first, then refine. Use checkpoint before risky steps, undo freely,
+and mesh_report to keep topology clean. Use compare_to_reference when you have a reference image."""
+
+mcp = _Server("blender-hands", instructions=INSTRUCTIONS)
+
+_lock = threading.Lock()
+_sock = None
+_buf = b""
+_next_id = 0
+
+
+def _call(cmd, **params):
+    global _sock, _buf, _next_id
+    params = {k: v for k, v in params.items() if v is not None}
+    with _lock:
+        for attempt in range(2):
+            try:
+                if _sock is None:
+                    _sock = socket.create_connection((HOST, PORT), timeout=300)
+                    _buf = b""
+                _next_id += 1
+                _sock.sendall((json.dumps({"id": _next_id, "cmd": cmd, "params": params}) + "\n").encode())
+                while b"\n" not in _buf:
+                    chunk = _sock.recv(1 << 20)
+                    if not chunk:
+                        raise ConnectionError("Blender closed the connection")
+                    _buf += chunk
+                line, _buf = _buf.split(b"\n", 1)
+                break
+            except (OSError, ConnectionError):
+                _sock = None
+                if attempt == 1:
+                    raise RuntimeError(f"Can't reach Blender on {HOST}:{PORT}. Start the add-on server "
+                                       "(View3D sidebar > Hands > Start) or run headless.py.")
+    resp = json.loads(line)
+    if not resp.get("ok"):
+        raise RuntimeError(resp.get("error", "unknown error"))
+    return resp["result"]
+
+
+def _txt(obj):
+    return json.dumps(obj, indent=1)
+
+
+# ------------------------------------------------------------------ image helpers
+def _font(size=13):
+    for p in ("/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf", "/System/Library/Fonts/Menlo.ttc",
+              "C:/Windows/Fonts/consola.ttf"):
+        try:
+            return ImageFont.truetype(p, size)
+        except OSError:
+            continue
+    return ImageFont.load_default()
+
+
+def _decorate(img, title, step=64, margin=30):
+    """Add pixel rulers + faint grid so a pixel can be aimed at precisely."""
+    s = img.width
+    out = PILImage.new("RGB", (s + margin, s + margin + 20), (24, 24, 27))
+    grid = img.convert("RGBA")
+    ov = PILImage.new("RGBA", grid.size, (0, 0, 0, 0))
+    d = ImageDraw.Draw(ov)
+    for v in range(step, s, step):
+        d.line([(v, 0), (v, s)], fill=(255, 255, 255, 34))
+        d.line([(0, v), (s, v)], fill=(255, 255, 255, 34))
+    grid = PILImage.alpha_composite(grid, ov).convert("RGB")
+    out.paste(grid, (margin, margin + 20))
+    d = ImageDraw.Draw(out)
+    f = _font(11)
+    d.text((margin, 3), title, fill=(235, 235, 235), font=_font(13))
+    for v in range(0, s + 1, step):
+        d.line([(margin + v, margin + 14), (margin + v, margin + 20)], fill=(200, 200, 200))
+        d.text((margin + v - 8, margin + 2), str(v), fill=(170, 170, 170), font=f)
+        d.line([(margin - 6, margin + 20 + v), (margin, margin + 20 + v)], fill=(200, 200, 200))
+        d.text((1, margin + 20 + v - 6), str(v), fill=(170, 170, 170), font=f)
+    return out
+
+
+def _composite(images):
+    tiles = []
+    for im in images:
+        pil = PILImage.open(io.BytesIO(base64.b64decode(im["png_b64"]))).convert("RGB")
+        ax = im.get("axes", {})
+        title = f"{im['view']}  ({'ortho' if im.get('ortho') else 'persp'};  right={ax.get('right')}  up={ax.get('up')})"
+        tiles.append(_decorate(pil, title))
+    cols = 1 if len(tiles) == 1 else 2
+    rows = (len(tiles) + cols - 1) // cols
+    w, h = tiles[0].size
+    sheet = PILImage.new("RGB", (w * cols, h * rows), (24, 24, 27))
+    for i, t in enumerate(tiles):
+        sheet.paste(t, ((i % cols) * w, (i // cols) * h))
+    buf = io.BytesIO()
+    sheet.save(buf, "PNG")
+    return Image(data=buf.getvalue(), format="png")
+
+
+# ------------------------------------------------------------------ seeing
+@mcp.tool()
+def look(views: list[str] = ["front", "right", "top", "persp"], size: int = 448, wire: bool = True,
+         xray: bool = False, focus: Optional[str] = None):
+    """Render the scene from views (front, back, left, right, top, bottom, persp, persp_back) with
+    wireframe and the current selection in orange. Each tile has pixel rulers; use those coordinates
+    with pick/box_select for the same view. xray=True lets you see hidden edges."""
+    r = _call("look", views=views, size=size, wire=wire, xray=xray, focus=focus)
+    return [_composite(r["images"]), _txt(r["info"])]
+
+
+@mcp.tool()
+def compare_to_reference(reference_path: str, view: str = "front", size: int = 448,
+                         focus: Optional[str] = None, align: str = "bbox"):
+    """Compare the model's silhouette in `view` with a reference image (concept art, photo on a plain
+    background, blueprint). Returns overlap score (IoU) and a diff image: GREEN = reference has shape
+    the model lacks (add/pull out here), RED = model sticks out past the reference (cut/push in here).
+    align='bbox' matches the reference's height and center to the model's; 'none' uses it as-is."""
+    r = _call("silhouette", views=[view], size=size, focus=focus)
+    sil = PILImage.open(io.BytesIO(base64.b64decode(r["images"][0]["png_b64"]))).convert("L")
+    model = np.array(sil) > 127
+    ref_img = PILImage.open(reference_path)
+    if ref_img.mode in ("RGBA", "LA") and np.array(ref_img.getchannel("A")).min() < 250:
+        ref = np.array(ref_img.getchannel("A")) > 128
+    else:
+        g = np.asarray(ref_img.convert("L"), dtype=np.int16)
+        corners = np.concatenate([g[:5, :5].ravel(), g[:5, -5:].ravel(), g[-5:, :5].ravel(), g[-5:, -5:].ravel()])
+        ref = np.abs(g - np.median(corners)) > 40
+    ref_pil = PILImage.fromarray((ref * 255).astype(np.uint8))
+
+    def bbox(m):
+        ys, xs = np.nonzero(m)
+        return (xs.min(), ys.min(), xs.max(), ys.max()) if len(xs) else None
+
+    mb = bbox(model)
+    if mb is None:
+        raise RuntimeError("model silhouette is empty in that view")
+    if align == "bbox":
+        rb = bbox(ref)
+        crop = ref_pil.crop((rb[0], rb[1], rb[2] + 1, rb[3] + 1))
+        mh = mb[3] - mb[1] + 1
+        sc = mh / crop.height
+        crop = crop.resize((max(1, round(crop.width * sc)), mh), PILImage.LANCZOS)
+        canvas = PILImage.new("L", (size, size), 0)
+        cx = (mb[0] + mb[2]) // 2 - crop.width // 2
+        canvas.paste(crop, (cx, mb[1]))
+        ref = np.array(canvas) > 127
+    else:
+        ref = np.array(ref_pil.resize((size, size))) > 127
+    inter = (model & ref).sum()
+    union = (model | ref).sum()
+    diff = np.zeros((size, size, 3), np.uint8)
+    diff[model & ref] = (200, 200, 200)
+    diff[ref & ~model] = (40, 220, 80)
+    diff[model & ~ref] = (235, 60, 50)
+    rbx = bbox(ref)
+    stats = {
+        "iou": round(float(inter / max(union, 1)), 4),
+        "missing_px (green)": int((ref & ~model).sum()),
+        "extra_px (red)": int((model & ~ref).sum()),
+        "model_bbox_px": [int(x) for x in mb],
+        "reference_bbox_px": [int(x) for x in rbx] if rbx else None,
+        "width_ratio model/ref": round((mb[2] - mb[0] + 1) / max(1, (rbx[2] - rbx[0] + 1)), 3) if rbx else None,
+        "note": "Pixel coords match look(views=[view], size=size) when nothing else in the scene changed.",
+    }
+    pil = PILImage.fromarray(diff)
+    buf = io.BytesIO()
+    _decorate(pil, f"{view} silhouette diff  IoU={stats['iou']}  green=add  red=remove").save(buf, "PNG")
+    return [Image(data=buf.getvalue(), format="png"), _txt(stats)]
+
+
+# ------------------------------------------------------------------ pointing
+@mcp.tool()
+def pick(view: str, x: float, y: float, elem: str = "face", mode: str = "set", object: Optional[str] = None):
+    """Click at pixel (x, y) of the last `look` tile for `view`. elem = face | edge | vert.
+    mode = set | add | subtract. Returns the picked element, the 3D surface point and normal."""
+    return _txt(_call("pick", view=view, x=x, y=y, elem=elem, mode=mode, object=object))
+
+
+@mcp.tool()
+def box_select(view: str, x0: float, y0: float, x1: float, y1: float, elem: str = "face",
+               mode: str = "set", visible_only: bool = True, object: Optional[str] = None):
+    """Drag a rectangle over the `view` tile (pixel coords). visible_only=False selects through
+    the mesh like X-ray."""
+    return _txt(_call("box_select", view=view, x0=x0, y0=y0, x1=x1, y1=y1, elem=elem, mode=mode,
+                      visible_only=visible_only, object=object))
+
+
+@mcp.tool()
+def select(method: str, elem: str = "face", mode: str = "set", object: Optional[str] = None,
+           axis: Optional[str] = None, op: str = ">", value: float = 0.0,
+           center: Optional[list[float]] = None, radius: Optional[float] = None,
+           direction: Optional[list[float]] = None, max_angle: float = 30.0,
+           point: Optional[list[float]] = None, plane_normal: Optional[list[float]] = None,
+           count: int = 1, indices: Optional[list[int]] = None, steps: int = 1):
+    """Select by description. method:
+    all | none | invert;
+    side (axis='z', op='>', value=0.5: everything above z=0.5);
+    plane (point, plane_normal: elements lying on that plane);
+    sphere (center, radius); normal (direction=[0,0,1], max_angle: faces facing up);
+    nearest (point, count); loop / ring / face_loop (extend selected edge — pick an edge first);
+    grow / shrink (steps); linked; indices;
+    boundary / non_manifold (open hole borders; optional center+radius to limit)."""
+    return _txt(_call("select", method=method, elem=elem, mode=mode, object=object, axis=axis, op=op,
+                      value=value, center=center, radius=radius, direction=direction,
+                      max_angle=max_angle, point=point, plane_normal=plane_normal, count=count,
+                      indices=indices, steps=steps))
+
+
+@mcp.tool()
+def inspect(object: Optional[str] = None, limit: int = 40):
+    """Exact world coordinates of selected verts and selected face centers/normals."""
+    return _txt(_call("inspect", object=object, limit=limit))
+
+
+# ------------------------------------------------------------------ acting
+@mcp.tool()
+def extrude(distance: Optional[float] = None, vector: Optional[list[float]] = None,
+            individual: bool = False, object: Optional[str] = None):
+    """E: extrude selected faces along their average normal by `distance` (or by world `vector`).
+    For selected edges/verts, give `vector`. New geometry stays selected."""
+    return _txt(_call("extrude", distance=distance, vector=vector, individual=individual, object=object))
+
+
+@mcp.tool()
+def inset(thickness: float = 0.1, depth: float = 0.0, individual: bool = False, object: Optional[str] = None):
+    """I: inset selected faces. Inner faces remain selected (inset then extrude = panels, buttons, windows)."""
+    return _txt(_call("inset", thickness=thickness, depth=depth, individual=individual, object=object))
+
+
+@mcp.tool()
+def loop_cut(cuts: int = 1, slide: float = 0.0, object: Optional[str] = None):
+    """Ctrl+R: pick an EDGE first; the new loop runs across it (perpendicular to that edge).
+    slide -1..1 shifts a single cut. New loop is selected (as edges) so you can scale/move it."""
+    return _txt(_call("loop_cut", cuts=cuts, slide=slide, object=object))
+
+
+@mcp.tool()
+def bevel(width: float = 0.05, segments: int = 2, profile: float = 0.5, affect: str = "edges",
+          object: Optional[str] = None):
+    """Ctrl+B on selected edges (affect='verts' for vertex bevel)."""
+    return _txt(_call("bevel", width=width, segments=segments, profile=profile, affect=affect, object=object))
+
+
+@mcp.tool()
+def transform(translate: Optional[list[float]] = None, rotate_deg: Optional[list[float]] = None,
+              scale: Optional[list[float]] = None, pivot: str | list[float] = "median",
+              proportional_radius: float = 0.0, falloff: str = "smooth",
+              axis_constraint: Optional[str] = None, object: Optional[str] = None):
+    """G/R/S the selection in world space. scale may be [sx,sy,sz]. pivot: median | origin | [x,y,z].
+    proportional_radius > 0 = proportional editing (soft selection); falloff smooth|linear|sharp|sphere|constant."""
+    return _txt(_call("transform", translate=translate, rotate_deg=rotate_deg, scale=scale, pivot=pivot,
+                      proportional_radius=proportional_radius, falloff=falloff,
+                      axis_constraint=axis_constraint, object=object))
+
+
+@mcp.tool()
+def set_position(x: Optional[float] = None, y: Optional[float] = None, z: Optional[float] = None,
+                 object: Optional[str] = None):
+    """Snap selected verts to exact world coordinates on given axes (flatten/align, e.g. z=0)."""
+    return _txt(_call("set_position", x=x, y=y, z=z, object=object))
+
+
+@mcp.tool()
+def knife(point: list[float], normal: list[float], selected_only: bool = False, clear: str = "none",
+          object: Optional[str] = None):
+    """Cut the mesh along a world plane (bisect). clear='outer' deletes the side the normal points to,
+    'inner' the other side. Cut edges become selected."""
+    return _txt(_call("knife", point=point, normal=normal, selected_only=selected_only, clear=clear, object=object))
+
+
+@mcp.tool()
+def edit(action: str, object: Optional[str] = None, what: Optional[str] = None, cuts: Optional[int] = None,
+         smooth: Optional[float] = None, iterations: Optional[int] = None, factor: Optional[float] = None,
+         method: Optional[str] = None, at: Optional[str] = None, distance: Optional[float] = None,
+         axis: Optional[str] = None, direction: Optional[str] = None, twist: Optional[int] = None):
+    """Other mesh tools on the selection:
+    delete (what=verts|edges|faces|only_faces) · dissolve (what=verts|edges|faces) ·
+    merge (at=center|distance, distance) · subdivide (cuts, smooth) · smooth (iterations, factor) ·
+    fill (method=face|grid|triangle_fan) · bridge (cuts, twist) · normals (what=recalc|flip) ·
+    symmetrize (axis=x, direction=positive|negative)."""
+    p = {"object": object}
+    if action in ("delete", "dissolve"):
+        p["what"] = what
+    elif action == "merge":
+        p.update(at=at, distance=distance)
+    elif action == "subdivide":
+        p.update(cuts=cuts, smooth=smooth)
+    elif action == "smooth":
+        p.update(iterations=iterations, factor=factor)
+    elif action == "fill":
+        p["method"] = method
+    elif action == "bridge":
+        p.update(cuts=cuts, twist=twist)
+    elif action == "normals":
+        p["action"] = what
+    elif action == "symmetrize":
+        p.update(axis=axis, direction=direction)
+    else:
+        raise ValueError(f"unknown action {action}")
+    return _txt(_call(action, **p))
+
+
+@mcp.tool()
+def sculpt(stroke: list[list[float]], brush: str = "draw", radius: float = 0.2, strength: float = 0.5,
+           falloff: str = "smooth", grab_delta: Optional[list[float]] = None, symmetry: Optional[str] = None,
+           only_selected: bool = False, object: Optional[str] = None):
+    """Drag a brush along world-space points (use surface_point values from pick to stay on the
+    surface). brush: draw (negative strength carves), inflate, grab (grab_delta), smooth, flatten, pinch.
+    symmetry='x' mirrors. Needs dense geometry: subdivide or REMESH first."""
+    return _txt(_call("sculpt", stroke=stroke, brush=brush, radius=radius, strength=strength,
+                      falloff=falloff, grab_delta=grab_delta, symmetry=symmetry,
+                      only_selected=only_selected, object=object))
+
+
+# ------------------------------------------------------------------ objects & modifiers
+@mcp.tool()
+def add_object(primitive: str = "cube", name: Optional[str] = None, location: list[float] = [0, 0, 0],
+               rotation_deg: list[float] = [0, 0, 0], scale: list[float] = [1, 1, 1], size: float = 1.0,
+               segments: int = 32, rings: int = 16, subdivisions: int = 2, depth: float = 2.0,
+               radius2: Optional[float] = None):
+    """Add a primitive to block out from (becomes active): cube, plane, grid, circle, uv_sphere,
+    ico_sphere, cylinder, cone, torus, monkey. `size` is half-extent / radius."""
+    return _txt(_call("add_object", primitive=primitive, name=name, location=location,
+                      rotation_deg=rotation_deg, scale=scale, size=size, segments=segments, rings=rings,
+                      subdivisions=subdivisions, depth=depth, radius2=radius2))
+
+
+@mcp.tool()
+def object_op(action: str, object: Optional[str] = None, name: Optional[str] = None,
+              location: Optional[list[float]] = None, rotation_deg: Optional[list[float]] = None,
+              scale: Optional[list[float]] = None, apply: bool = False, linked: bool = False,
+              objects: Optional[list[str]] = None, color: Optional[list[float]] = None,
+              smooth: Optional[bool] = None):
+    """Object-level actions: set_active · transform (location/rotation_deg/scale, apply) ·
+    duplicate (name, linked) · delete · join (objects into `object`) · look (color [r,g,b], smooth)."""
+    if action == "set_active":
+        return _txt(_call("set_active", object=object))
+    if action == "transform":
+        return _txt(_call("object_transform", object=object, location=location, rotation_deg=rotation_deg,
+                          scale=scale, apply=apply))
+    if action == "duplicate":
+        return _txt(_call("duplicate_object", object=object, name=name, linked=linked))
+    if action == "delete":
+        return _txt(_call("delete_object", object=object))
+    if action == "join":
+        return _txt(_call("join_objects", objects=objects, into=object))
+    if action == "look":
+        return _txt(_call("set_look", object=object, color=color, smooth=smooth))
+    raise ValueError(f"unknown action {action}")
+
+
+@mcp.tool()
+def modifier(action: str, type: Optional[str] = None, name: Optional[str] = None,
+             settings: Optional[dict] = None, object: Optional[str] = None):
+    """action add|edit|apply|remove. Examples:
+    add MIRROR {use_axis:[true,false,false], use_clip:true} · add SUBSURF {levels:2} ·
+    add SOLIDIFY {thickness:0.05} · add BOOLEAN {operation:'DIFFERENCE', object:'Cutter'} ·
+    add REMESH {mode:'VOXEL', voxel_size:0.03} then apply (good before sculpting)."""
+    cmd = {"add": "add_modifier", "edit": "edit_modifier", "apply": "apply_modifier",
+           "remove": "remove_modifier"}[action]
+    return _txt(_call(cmd, type=type, name=name, settings=settings, object=object))
+
+
+# ------------------------------------------------------------------ bookkeeping
+@mcp.tool()
+def scene_info():
+    """Objects, transforms, dimensions, modifiers, active object, checkpoints."""
+    return _txt(_call("scene_info"))
+
+
+@mcp.tool()
+def mesh_report(object: Optional[str] = None):
+    """Topology check: quads/tris/ngons, poles, non-manifold & boundary edges, separate parts."""
+    return _txt(_call("mesh_report", object=object))
+
+
+@mcp.tool()
+def history(action: str, name: Optional[str] = None, steps: int = 1):
+    """undo (steps) · checkpoint (name) · restore (name)."""
+    if action == "undo":
+        return _txt(_call("undo", steps=steps))
+    return _txt(_call(action, name=name))
+
+
+@mcp.tool()
+def save(path: str, export_object: Optional[str] = None):
+    """Save .blend, or export by extension (.glb/.gltf/.obj/.fbx/.stl)."""
+    if path.endswith(".blend"):
+        return _txt(_call("save_file", path=path))
+    return _txt(_call("export", path=path, object=export_object))
+
+
+@mcp.tool()
+def run_python(code: str):
+    """Escape hatch: run bpy code inside Blender (set `result` to return a value). Prefer the tools."""
+    return _txt(_call("run_python", code=code))
+
+
+# ------------------------------------------------------------------ likeness pipeline
+@mcp.tool()
+def build_head_from_reference(sheet_path: str, config_path: str, project_dir: str, from_stage: str = "crop",
+                              samples: int = 48, hair_guides: int = 700, hair_children: int = 36,
+                              fit_rounds: int = 4, views: str = "front,tq_right,profile"):
+    """Build a likeness head from a character reference sheet: measure the face (478 landmarks,
+    depth calibrated on the profile), morph a CC0 base head to it, project the photos into a UV
+    texture from solved cameras, add skin/eye shaders and groomed strand hair, render from the
+    reference cameras. Returns the model-vs-reference comparison and the likeness score.
+    from_stage (crop|measure|targets|fit|bake|texture|lookdev|compare) re-runs only later stages.
+    Afterwards open project_dir/work/head_lookdev.blend in Blender to keep polishing with the
+    other tools."""
+    import subprocess
+    import sys as _sys
+    here = os.path.dirname(os.path.abspath(__file__))
+    script = os.path.join(here, "..", "likeness", "run_head.py")
+    cmd = [_sys.executable, script, "--sheet", sheet_path, "--config", config_path, "--project", project_dir,
+           "--from", from_stage, "--samples", str(samples), "--hair-guides", str(hair_guides),
+           "--hair-children", str(hair_children), "--fit-rounds", str(fit_rounds), "--views", views]
+    r = subprocess.run(cmd, capture_output=True, text=True)
+    log = (r.stdout + r.stderr)[-4000:]
+    if r.returncode != 0:
+        raise RuntimeError("pipeline failed:\n" + log)
+    cmp_path = os.path.join(project_dir, "work", "comparison.png")
+    with open(cmp_path, "rb") as fh:
+        return [Image(data=fh.read(), format="png"), log]
+
+
+# ------------------------------------------------------------------ full Blender access
+@mcp.tool()
+def blender_info():
+    """Blender version, render engines, Cycles devices, bundled node-group assets (hair, dynamics,
+    geometry, shading, compositing), add-ons. Start here in a new session."""
+    return _txt(_call("blender_info"))
+
+
+@mcp.tool()
+def ops_search(query: str, limit: int = 30):
+    """Find any Blender operator by words, e.g. 'smart uv', 'bake normal', 'rigify generate',
+    'decimate', 'remesh voxel', 'grease pencil fill'. Then ops_describe / ops_call."""
+    return _txt(_call("ops_search", query=query, limit=limit))
+
+
+@mcp.tool()
+def ops_describe(op: str):
+    """Parameters of an operator (types, defaults, enum choices), e.g. 'mesh.bevel'."""
+    return _txt(_call("ops_describe", op=op))
+
+
+@mcp.tool()
+def ops_call(op: str, props: Optional[dict] = None, mode: Optional[str] = None, object: Optional[str] = None,
+             area_type: str = "VIEW_3D", select_all_in_edit: bool = False):
+    """Run ANY operator (bpy.ops.<op>) with props, optionally entering a mode on `object` first
+    (EDIT, SCULPT, WEIGHT_PAINT, TEXTURE_PAINT, SCULPT_CURVES...). In a GUI Blender the call is
+    routed into a 3D View so view-dependent operators work."""
+    return _txt(_call("ops_call", op=op, props=props, mode=mode, object=object, area_type=area_type,
+                      select_all_in_edit=select_all_in_edit))
+
+
+@mcp.tool()
+def rna(action: str, path: str, value: Optional[object] = None, frame: Optional[int] = None):
+    """Read / write / introspect ANY property. action: get | set | describe | keyframe.
+    Paths: 'scene.render.engine', 'objects["Head"].modifiers["Subsurf"].levels',
+    'materials["Skin"].node_tree.nodes["Principled BSDF"].inputs["Roughness"].default_value',
+    'scene.cycles.samples', 'C.preferences.edit.undo_steps'. Data-blocks as 'objects:Name'."""
+    if action == "get":
+        return _txt(_call("rna_get", path=path))
+    if action == "set":
+        return _txt(_call("rna_set", path=path, value=value))
+    if action == "describe":
+        return _txt(_call("rna_describe", path=path))
+    if action == "keyframe":
+        return _txt(_call("keyframe", path=path, frame=frame, value=value))
+    raise ValueError("action must be get|set|describe|keyframe")
+
+
+@mcp.tool()
+def node_tree(action: str, target: str, nodes: Optional[dict] = None, links: Optional[list] = None,
+              interface: Optional[list] = None, clear: bool = False, query: str = "", tree: str = "shader"):
+    """Build or inspect node trees of every kind. action: build | describe | types.
+    target: 'material:Skin' | 'world' | 'geometry:Object/Modifier' | 'group:Name' | 'compositor'.
+    build: nodes={"n": {"type": "ShaderNodeTexNoise", "inputs": {"Scale": 40}, "props": {}, "location": [x, y],
+    "group": "NodeGroupName"}}, links=[["n:Fac", "bsdf:Roughness"]]. types: search node types (tree=shader|geometry|compositor)."""
+    if action == "build":
+        return _txt(_call("node_tree_build", target=target, nodes=nodes, links=links, interface=interface, clear=clear))
+    if action == "describe":
+        return _txt(_call("node_tree_describe", target=target))
+    if action == "types":
+        return _txt(_call("node_types", query=query, tree=tree))
+    raise ValueError("action must be build|describe|types")
+
+
+@mcp.tool()
+def geometry_nodes(action: str, object: Optional[str] = None, group: Optional[str] = None,
+                   inputs: Optional[dict] = None, library: Optional[str] = None, modifier: Optional[str] = None,
+                   names: Optional[list] = None):
+    """Bundled node assets + GN modifiers. action: append (names, library=hair|dynamics|geometry|shading|compositing)
+    | add (object, group, inputs, library) | set (object, modifier, inputs). Inputs by interface name;
+    {"attribute": "name"} feeds a field from an attribute; 'objects:Name' for data-blocks."""
+    if action == "append":
+        return _txt(_call("asset_append", names=names or [group], library=library or "hair"))
+    if action == "add":
+        return _txt(_call("gn_modifier_add", object=object, group=group, inputs=inputs, library=library))
+    if action == "set":
+        return _txt(_call("gn_modifier_set", object=object, modifier=modifier, inputs=inputs))
+    raise ValueError("action must be append|add|set")
+
+
+@mcp.tool()
+def hair(action: str, surface: Optional[str] = None, object: Optional[str] = None, name: str = "Hair",
+         strands: Optional[list] = None, steps: Optional[list] = None, landmarks_npy: Optional[str] = None,
+         guides: int = 900, density: float = 1.0e6, dynamics: bool = False):
+    """Hair, Blender 5.x style. action:
+    new (surface, name, strands?) - surface-bound Curves object;
+    stack (object, steps=[{"group": "Clump Hair Curves", "inputs": {...}}]) - procedural hair-node modifiers;
+    groom (surface, landmarks_npy, guides, density, dynamics) - sectioned shag guides + Interpolate/Clump/Frizz/Trim/Profile;
+    check (object, surface) - coverage, length variety, penetration, volume shell vs real-hair numbers."""
+    if action == "new":
+        return _txt(_call("hair_new", surface=surface, name=name, strands=strands))
+    if action == "stack":
+        return _txt(_call("hair_stack", object=object, steps=steps))
+    if action == "groom":
+        return _txt(_call("hair_groom_procedural", surface=surface, landmarks_npy=landmarks_npy, name=name,
+                          guides=guides, density=density, dynamics=dynamics))
+    if action == "check":
+        return _txt(_call("hair_check", object=object, surface=surface))
+    raise ValueError("action must be new|stack|groom|check")
+
+
+@mcp.tool()
+def render_image(camera: Optional[str] = None, engine: Optional[str] = None, samples: Optional[int] = None,
+                 width: Optional[int] = None, height: Optional[int] = None):
+    """Final render through a scene camera (CYCLES / BLENDER_EEVEE / BLENDER_WORKBENCH)."""
+    r = _call("render_image", camera=camera, engine=engine, samples=samples, width=width, height=height)
+    return Image(data=base64.b64decode(r["png_b64"]), format="png")
+
+
+@mcp.tool()
+def scene_audit():
+    """Study the open file like a senior artist: topology per object, shape keys, rigs, modifiers,
+    material node networks, textures (and which are missing), render setup, embedded scripts."""
+    return _txt(_call("scene_audit"))
+
+
+@mcp.tool()
+def anatomy_check(landmarks_npy: str, sex: str = "female"):
+    """Measure a head's 478 landmarks (metric .npy from the likeness pipeline) against adult
+    anthropometric norms: eye/nose/mouth widths, canthal tilt, profile angles, lid coverage of the
+    iris, facial thirds, asymmetry. Flags unusual/implausible values with what they mean."""
+    import numpy as _np
+    import sys as _sys
+    _sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), ".."))
+    from likeness import anatomy as _A
+    res = _A.check(_np.load(landmarks_npy), sex=sex)
+    return _A.report_text(res)
+
+
+if __name__ == "__main__":
+    mcp.run()

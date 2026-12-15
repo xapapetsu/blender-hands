@@ -1,0 +1,450 @@
+{
+ "female": {
+  "interpupillary": {
+   "unit": "mm",
+   "typical": [
+    60,
+    66
+   ],
+   "plausible": [
+    56,
+    70
+   ],
+   "hint": "eye spacing; the pipeline fixes scale with this"
+  },
+  "intercanthal": {
+   "unit": "mm",
+   "typical": [
+    30,
+    35
+   ],
+   "plausible": [
+    27,
+    39
+   ],
+   "hint": "inner-corner spacing"
+  },
+  "fissure_width_r": {
+   "unit": "mm",
+   "typical": [
+    27,
+    31
+   ],
+   "plausible": [
+    24,
+    34
+   ],
+   "hint": "right eye opening width"
+  },
+  "fissure_width_l": {
+   "unit": "mm",
+   "typical": [
+    27,
+    31
+   ],
+   "plausible": [
+    24,
+    34
+   ],
+   "hint": "left eye opening width"
+  },
+  "fissure_height_r": {
+   "unit": "mm",
+   "typical": [
+    9,
+    12
+   ],
+   "plausible": [
+    7.5,
+    13.5
+   ],
+   "hint": "right eye opening height"
+  },
+  "fissure_height_l": {
+   "unit": "mm",
+   "typical": [
+    9,
+    12
+   ],
+   "plausible": [
+    7.5,
+    13.5
+   ],
+   "hint": "left eye opening height"
+  },
+  "canthal_tilt_r": {
+   "unit": "deg",
+   "typical": [
+    3,
+    8
+   ],
+   "plausible": [
+    -3,
+    13
+   ],
+   "hint": "outer corner above inner corner (+ = upturned)"
+  },
+  "canthal_tilt_l": {
+   "unit": "deg",
+   "typical": [
+    3,
+    8
+   ],
+   "plausible": [
+    -3,
+    13
+   ],
+   "hint": "outer corner above inner corner (+ = upturned)"
+  },
+  "outercanthal": {
+   "unit": "mm",
+   "typical": [
+    86,
+    95
+   ],
+   "plausible": [
+    80,
+    102
+   ],
+   "hint": "outer-corner spacing"
+  },
+  "nose_width": {
+   "unit": "mm",
+   "typical": [
+    30,
+    36
+   ],
+   "plausible": [
+    26,
+    42
+   ],
+   "hint": "alar width"
+  },
+  "alar_to_intercanthal": {
+   "unit": "ratio",
+   "typical": [
+    1.0,
+    1.25
+   ],
+   "plausible": [
+    0.85,
+    1.4
+   ],
+   "hint": "alar base is usually a little wider than eye spacing"
+  },
+  "mouth_width": {
+   "unit": "mm",
+   "typical": [
+    45,
+    53
+   ],
+   "plausible": [
+    39,
+    59
+   ],
+   "hint": "commissure to commissure"
+  },
+  "mouth_to_nose": {
+   "unit": "ratio",
+   "typical": [
+    1.35,
+    1.7
+   ],
+   "plausible": [
+    1.15,
+    1.95
+   ],
+   "hint": "mouth is usually ~1.5x the nose width"
+  },
+  "face_width": {
+   "unit": "mm",
+   "typical": [
+    120,
+    138
+   ],
+   "plausible": [
+    110,
+    150
+   ],
+   "hint": "cheekbone (zygion) width"
+  },
+  "jaw_width": {
+   "unit": "mm",
+   "typical": [
+    95,
+    118
+   ],
+   "plausible": [
+    85,
+    130
+   ],
+   "hint": "jaw angle (gonion) width"
+  },
+  "jaw_to_face": {
+   "unit": "ratio",
+   "typical": [
+    0.72,
+    0.88
+   ],
+   "plausible": [
+    0.65,
+    0.95
+   ],
+   "hint": "lower vs upper face width; female faces taper more"
+  },
+  "philtrum": {
+   "unit": "mm",
+   "typical": [
+    11,
+    16
+   ],
+   "plausible": [
+    9,
+    19
+   ],
+   "hint": "subnasale to upper lip border"
+  },
+  "lip_ratio": {
+   "unit": "ratio",
+   "typical": [
+    1.2,
+    1.8
+   ],
+   "plausible": [
+    0.9,
+    2.3
+   ],
+   "hint": "lower / upper vermilion height"
+  },
+  "nasofrontal": {
+   "unit": "deg",
+   "typical": [
+    125,
+    142
+   ],
+   "plausible": [
+    112,
+    150
+   ],
+   "hint": "brow-nasion-tip angle (profile)"
+  },
+  "nasolabial": {
+   "unit": "deg",
+   "typical": [
+    95,
+    112
+   ],
+   "plausible": [
+    85,
+    125
+   ],
+   "hint": "columella-subnasale-lip angle (profile)"
+  },
+  "tip_projection": {
+   "unit": "ratio",
+   "typical": [
+    0.5,
+    0.65
+   ],
+   "plausible": [
+    0.42,
+    0.72
+   ],
+   "hint": "Goode ratio: tip projection / nasal length"
+  },
+  "lower_to_middle_third": {
+   "unit": "ratio",
+   "typical": [
+    1.0,
+    1.25
+   ],
+   "plausible": [
+    0.85,
+    1.4
+   ],
+   "hint": "subnasale-menton vs nasion-subnasale"
+  },
+  "upper_lid_iris_cover_r": {
+   "unit": "mm",
+   "typical": [
+    0.3,
+    2.5
+   ],
+   "plausible": [
+    -1.0,
+    4.0
+   ],
+   "hint": "how much of the iris top the right lid hides (neg = sclera shows above iris)"
+  },
+  "upper_lid_iris_cover_l": {
+   "unit": "mm",
+   "typical": [
+    0.3,
+    2.5
+   ],
+   "plausible": [
+    -1.0,
+    4.0
+   ],
+   "hint": "how much of the iris top the left lid hides"
+  },
+  "lower_lid_iris_gap_r": {
+   "unit": "mm",
+   "typical": [
+    -1.0,
+    1.0
+   ],
+   "plausible": [
+    -2.5,
+    2.5
+   ],
+   "hint": "lower lid to iris bottom (+ = sclera shows below iris)"
+  },
+  "lower_lid_iris_gap_l": {
+   "unit": "mm",
+   "typical": [
+    -1.0,
+    1.0
+   ],
+   "plausible": [
+    -2.5,
+    2.5
+   ],
+   "hint": "lower lid to iris bottom"
+  },
+  "asymmetry": {
+   "unit": "mm",
+   "typical": [
+    0.8,
+    3.5
+   ],
+   "plausible": [
+    0.4,
+    6.0
+   ],
+   "hint": "mean left/right mismatch; real faces are never perfect (<0.4 looks mirrored)"
+  }
+ },
+ "male_overrides": {
+  "interpupillary": {
+   "typical": [
+    62,
+    70
+   ],
+   "plausible": [
+    58,
+    74
+   ]
+  },
+  "intercanthal": {
+   "typical": [
+    31,
+    36
+   ],
+   "plausible": [
+    28,
+    40
+   ]
+  },
+  "outercanthal": {
+   "typical": [
+    90,
+    100
+   ],
+   "plausible": [
+    84,
+    106
+   ]
+  },
+  "nose_width": {
+   "typical": [
+    33,
+    40
+   ],
+   "plausible": [
+    29,
+    46
+   ]
+  },
+  "mouth_width": {
+   "typical": [
+    48,
+    56
+   ],
+   "plausible": [
+    42,
+    62
+   ]
+  },
+  "face_width": {
+   "typical": [
+    130,
+    148
+   ],
+   "plausible": [
+    118,
+    160
+   ]
+  },
+  "jaw_width": {
+   "typical": [
+    105,
+    128
+   ],
+   "plausible": [
+    92,
+    140
+   ]
+  },
+  "jaw_to_face": {
+   "typical": [
+    0.78,
+    0.92
+   ],
+   "plausible": [
+    0.7,
+    0.98
+   ]
+  },
+  "nasofrontal": {
+   "typical": [
+    120,
+    138
+   ],
+   "plausible": [
+    110,
+    148
+   ]
+  },
+  "nasolabial": {
+   "typical": [
+    90,
+    108
+   ],
+   "plausible": [
+    80,
+    120
+   ]
+  },
+  "canthal_tilt_r": {
+   "typical": [
+    1,
+    6
+   ],
+   "plausible": [
+    -4,
+    11
+   ]
+  },
+  "canthal_tilt_l": {
+   "typical": [
+    1,
+    6
+   ],
+   "plausible": [
+    -4,
+    11
+   ]
+  }
+ }
+}

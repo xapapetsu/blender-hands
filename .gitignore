@@ -1,0 +1,8 @@
+__pycache__/
+*.pyc
+# downloaded at setup by likeness/pipeline/fetch_assets.py (CC0 base mesh, Apache-2.0 model)
+likeness/assets/*.obj
+likeness/assets/*.task
+# per-project outputs
+work/
+*.blend1

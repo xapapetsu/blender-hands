@@ -1,0 +1,104 @@
+# Blender Hands
+
+**What it does:** Claude can model in Blender the way a person works in Edit Mode, instead of writing one long script and hoping it comes out right.
+
+The problem with writing assets as code is that it's done blind. The script describes the whole object up front, so it can't respond to what's actually on screen. A person modeling works in short steps: **look at the model → point at a part → apply one operation → look again.** Blender Hands makes each of those steps a tool call.
+
+| Human habit | Blender Hands tool |
+|---|---|
+| Orbit and look at the model | `look`: front/right/top/persp renders with wireframe, selection highlighted in orange, and pixel rulers on each view |
+| Click on a face, edge or vertex | `pick(view, x, y)`: casts a ray through that pixel of the last render |
+| Drag a selection box | `box_select(view, x0,y0,x1,y1)`, either solid (visible geometry only) or X-ray |
+| "Select everything above the waist", "the faces pointing up", "this edge loop" | `select(method=side / normal / loop / ring / face_loop / grow / linked / boundary ...)` |
+| E, I, Ctrl+R, Ctrl+B, G/R/S, K, F, M, X | `extrude`, `inset`, `loop_cut`, `bevel`, `transform` (with proportional editing), `knife`, `edit(fill/merge/delete/bridge/dissolve/subdivide/smooth/symmetrize)` |
+| Sculpt brushes | `sculpt(stroke=[points], brush=draw/grab/inflate/smooth/flatten/pinch)`. Stroke points come from the `surface_point` values that `pick` returns |
+| Hold a reference image next to the model | `compare_to_reference`: silhouette IoU plus a diff image (green = add material here, red = remove) |
+| Ctrl+Z, saving versions | `history(undo / checkpoint / restore)`; every edit makes an undo snapshot automatically |
+| "Is my topology clean?" | `mesh_report`: counts of quads/tris/ngons, poles, non-manifold edges, separate parts |
+
+For anything the tools don't cover, `run_python` runs arbitrary bpy code.
+
+## Architecture
+
+```
+Claude ──MCP (stdio)──> mcp_server/blender_hands_mcp.py ──TCP JSON lines :9876──> Blender
+                         • composites views, adds rulers      addon/blender_hands/
+                         • silhouette vs reference diff        server.py  socket thread → main-thread queue
+                                                               ops.py     bmesh modeling commands
+                                                               vision.py  cameras, overlays, ray picking
+```
+
+Design choices:
+- **Everything runs on the selection, in world space.** Every operation acts on the current selection, the same as in Blender, so the model only has to keep track of *what's selected* and never has to manage vertex indices.
+- **The selection is stored in the .blend.** If you open Edit Mode while it's working, you see what Claude has selected.
+- **Edits go through bmesh, not `bpy.ops`.** That avoids context and area errors and works the same with or without a UI.
+- **Renders double as click targets.** Each `look` saves the exact camera it used, so a pixel in an image maps to the same ray `pick` casts. The ortho views make picking predictable.
+- **Overlays are real geometry.** The wireframe and orange selection are thin tube meshes drawn with Workbench, so they show up in headless renders too. The wireframe shows the edit cage, so with a Subdivision modifier you see the cage over the smooth surface, as in Blender.
+
+## Install
+
+1. **Add-on:** Blender → Edit → Preferences → Add-ons → *Install from Disk* → `blender_hands_addon.zip`. Then View3D sidebar (N) → **Hands** → **Start**.
+   Without a UI: `blender -b --factory-startup --python headless.py -- --port 9876`
+2. **MCP server:** `pip install "mcp" pillow numpy` (works with mcp 1.x or 2.x).
+3. **Hook it up to Claude.**
+   Claude Code: `claude mcp add blender-hands -- python /path/to/mcp_server/blender_hands_mcp.py`
+   Claude Desktop (`claude_desktop_config.json`):
+   ```json
+   {"mcpServers": {"blender-hands": {"command": "python", "args": ["/path/to/mcp_server/blender_hands_mcp.py"]}}}
+   ```
+
+## Example session (tested: `tests/mug_steps.json` builds a mug)
+
+```
+add_object(cylinder) → select(normal up) → inset(0.1) → extrude(-1.8)      # hollow body
+look(front) → pick(front, 225, 220, elem=edge) → loop_cut(cuts=2)           # bands for the handle
+look(right) → pick 2 faces → extrude ×2 → delete caps → select(boundary) → bridge(cuts=3)
+select(side x>1.3) → transform(+x, proportional_radius=0.6)                 # arc the handle
+modifier(add SUBSURF) → object_op(look, color, smooth) → look(persp)
+```
+
+Run any step list without an MCP client: `python tests/drive.py /tmp/out @tests/mug_steps.json`
+
+## Known limits and next steps
+- Picking uses the base mesh (the cage), not the modifier result. That matches Blender's default but can feel off when Subdivision is high.
+- `loop_cut` places evenly spaced cuts. `slide` only works for a single cut, and there's no edge slide yet.
+- The sculpt brushes are simple vertex-falloff brushes, not Blender's sculpt engine. Use Remesh first so there's enough geometry.
+- Ideas for later: live viewport capture in the GUI (`gpu.offscreen`), spin/screw/curve tools, UV unwrap + seams by pick, a "draw a stroke in screen space" variant of sculpt and knife, and depth/normal passes from `look` for finer judgement.
+
+---
+
+# Likeness heads from a reference sheet (`likeness/`)
+
+`build_head_from_reference` (MCP tool) / `python likeness/run_head.py` turns a character sheet into a textured, groomed head. Each stage can be re-run on its own (`--from STAGE`), so polishing rounds are reproducible.
+
+| Stage | What it does |
+|---|---|
+| crop | Cuts the sheet into front / ¾ / profile / close-up crops using a small JSON config (`likeness/examples_sheet_config.json`) |
+| measure | Finds 478 facial landmarks on every face view, fuses them into one metric 3D face (scaled by a 62 mm interpupillary distance), and calibrates the detector's depth against the profile photo's silhouette |
+| targets | Takes midline depth (forehead, nose, lips, chin) directly from the profile silhouette, with fitted head pitch, and blends it out to the nose wings and lips |
+| fit | Imports the CC0 MakeHuman base head, detects landmarks on it once and pins them to the surface (barycentric), then applies a similarity align plus thin-plate RBF warp rounds to the measured points. Smooths the deformation field, seats the eyeballs on the measured irises, and scores the fit by re-detecting landmarks on a render |
+| bake | Packs UVs and bakes per-texel world position and normal maps |
+| texture | Solves each photo's camera (PnP with focal-length search, rejecting mirror solutions), z-buffers for occlusion, and blends the photos per texel by facing angle × resolution × skin mask. Fills unseen areas with inpainting and derives a micro-detail height map from the photo |
+| lookdev | Skin shader (subsurface, pores, roughness variation, micro bump), procedural eyes with clear coat, groomed strand hair (scalp mask from the hairline, flow field with part line and bangs, skull-hugging then gravity, clumps, choppy ends, red-dyed strands), lashes, 4-light studio. Renders from the solved reference cameras |
+| compare | Builds the side-by-side sheet of model vs reference for each view |
+
+Setup: `pip install bpy mediapipe opencv-python scipy pillow numpy`, then `python likeness/pipeline/fetch_assets.py`. The base mesh is MakeHuman hm08 (CC0) and the landmark model is MediaPipe (Apache-2.0).
+
+---
+
+# Full-Blender access (round 3)
+
+The modeling commands are no longer the limit. The tool can reach **anything** the running Blender offers:
+
+| Tool | Purpose |
+|---|---|
+| `blender_info` | version, engines, devices, bundled node assets (26 hair, 6 dynamics, 28 geometry, ...) |
+| `ops_search` / `ops_describe` / `ops_call` | find and run *any* operator, with mode switching and a 3D View context override in GUI sessions |
+| `rna` (get / set / describe / keyframe) | read, write, introspect and animate any property path |
+| `node_tree` (build / describe / types) | shader, geometry, compositor and world trees from a JSON spec |
+| `geometry_nodes` (append / add / set) | bundled node assets and GN modifiers with named inputs (handles both the pre-5.2 and 5.2+ modifier APIs) |
+| `hair` (new / stack / groom / check) | surface-bound Curves + Blender's procedural hair nodes, XPBD dynamics, groom validation |
+| `render_image`, `scene_audit` | final renders; study any professional file |
+| `anatomy_check` | landmark head vs anthropometric norms |
+
+Knowledge base (`knowledge/`): anatomy study, hair study, production-character case study, and Blender 5.x feature/API notes. These ship as the **blender-hands-artist** skill so future sessions load them.

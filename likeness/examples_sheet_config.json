@@ -1,0 +1,14 @@
+{
+ "note": "Crop boxes (x0,y0,x1,y1) for the 1536x1024 character sheet used in development.",
+ "views": {
+  "front": [0, 0, 300, 400],
+  "tq_left": [300, 0, 548, 400],
+  "profile": [520, 0, 795, 400],
+  "profile_facing": "left",
+  "tq_right": [1050, 0, 1300, 400],
+  "back": [1300, 0, 1536, 400],
+  "closeup": [10, 458, 365, 1010],
+  "eye": [385, 768, 532, 985],
+  "lips": [888, 768, 1015, 985]
+ }
+}

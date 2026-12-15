@@ -1,0 +1,115 @@
+"""Hair the way Blender 5.x artists groom it: a surface-attached Curves object holding guide
+strands, and a live stack of Blender's own procedural hair node groups
+(Interpolate -> Clump -> Frizz/Noise/Curl -> Trim -> Set Hair Curve Profile), optionally
+XPBD Hair Dynamics (5.2+). Everything stays editable in Blender afterwards.
+"""
+import os
+import sys
+
+import bpy
+import numpy as np
+
+from .nodetools import asset_append, set_modifier_inputs
+from .ops import _obj, command
+
+_REPO = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", ".."))
+if os.path.isdir(os.path.join(_REPO, "likeness")) and _REPO not in sys.path:
+    sys.path.insert(0, _REPO)
+
+
+def _write_strands(curves, strands, radius=None, attrs=None):
+    sizes = [len(s) for s in strands]
+    curves.add_curves(sizes)
+    curves.position_data.foreach_set("vector", np.concatenate(strands).astype(np.float32).ravel())
+    if radius is not None:
+        rad = curves.attributes.get("radius") or curves.attributes.new("radius", "FLOAT", "POINT")
+        rad.data.foreach_set("value", np.concatenate([np.linspace(radius, radius * 0.2, n) for n in sizes]).astype(np.float32))
+    for name, vals in (attrs or {}).items():
+        a = curves.attributes.get(name) or curves.attributes.new(name, "FLOAT", "CURVE")
+        a.data.foreach_set("value", np.asarray(vals, np.float32))
+
+
+@command()
+def hair_new(surface, name="Hair", strands=None, radius=0.00008):
+    """Create a Curves object bound to `surface` (mesh with a UV map), optionally filled with
+    strands [[x,y,z],...] (world space)."""
+    surf = _obj(surface)
+    curves = bpy.data.hair_curves.new(name)
+    if strands:
+        _write_strands(curves, [np.asarray(s, float) for s in strands], radius)
+    ob = bpy.data.objects.new(name, curves)
+    bpy.context.scene.collection.objects.link(ob)
+    curves.surface = surf
+    if surf.data.uv_layers:
+        curves.surface_uv_map = surf.data.uv_layers.active.name
+    return {"object": ob.name, "curves": len(curves.curves), "surface": surf.name}
+
+
+@command()
+def hair_stack(object, steps, library="hair"):
+    """Append a stack of hair node groups as Geometry Nodes modifiers, in order.
+    steps: [{"group": "Clump Hair Curves", "inputs": {"Factor": 0.8}}, ...]."""
+    ob = bpy.data.objects[object]
+    out = []
+    for st in steps:
+        lib = st.get("library", library)
+        asset_append([st["group"]], lib)
+        mod = ob.modifiers.new(st.get("name", st["group"]), "NODES")
+        mod.node_group = bpy.data.node_groups[st["group"]]
+        out.append({"modifier": mod.name, "inputs": set_modifier_inputs(mod, st.get("inputs"))})
+    return {"object": ob.name, "stack": out}
+
+
+def _evaluated_counts(ob):
+    dg = bpy.context.evaluated_depsgraph_get()
+    ev = ob.evaluated_get(dg)
+    return len(ev.data.curves), len(ev.data.points), sorted(a.name for a in ev.data.attributes)
+
+
+@command()
+def hair_groom_procedural(surface, landmarks_npy, name="Hair", guides=900, density=1.2e6,
+                          clump=0.82, clump_shape=0.45, clump_radius=0.006, frizz=0.0015, trim_random=0.035,
+                          root_radius=0.00008, profile_shape=0.35, dynamics=False, seed=7):
+    """Sectioned shag guides from the likeness groom, interpolated and styled with Blender's
+    procedural hair nodes. density: children per square metre of scalp."""
+    from likeness import hair as HG  # repo module
+    from likeness import regions as RG
+    head = _obj(surface)
+    target = np.load(landmarks_npy)
+    # scalp mask on the surface drives where children may grow (soft edge at the hairline)
+    P = np.array([v.co[:] for v in head.data.vertices])
+    m, _, _ = RG.scalp_mask(P, target, RG._head_frame(target))
+    attr = head.data.attributes.get("scalp") or head.data.attributes.new("scalp", "FLOAT", "POINT")
+    attr.data.foreach_set("value", m.astype(np.float32))
+    head.add_rest_position_attribute = True
+    gs, info = HG.build(head, target, n_guides=guides, guides_only=True, seed=seed)
+    res = hair_new(surface, name, strands=[g.tolist() for g in gs], radius=root_radius)
+    ob = bpy.data.objects[res["object"]]
+    red = [i["red"] for i in info]
+    a = ob.data.attributes.new("red", "FLOAT", "CURVE")
+    a.data.foreach_set("value", np.asarray(red, np.float32))
+    steps = [
+        {"group": "Attach Hair Curves to Surface", "inputs": {"Surface Object": f"objects:{head.name}",
+                                                              "Surface UV Map": {"attribute": ob.data.surface_uv_map or "UVMap"}}},
+        {"group": "Interpolate Hair Curves", "inputs": {"Density": float(density), "Interpolation Guides": 3, "Seed": seed,
+                                                        "Density Mask": {"attribute": "scalp"}, "Resting Surface": False}},
+        {"group": "Clump Hair Curves", "inputs": {"Factor": float(clump), "Shape": float(clump_shape), "Seed": seed,
+                                                  "Existing Guide Map": False, "Guide Distance": float(clump_radius),
+                                                  "Preserve Length": True}},
+        {"group": "Frizz Hair Curves", "inputs": {"Distance": float(frizz), "Factor": 0.6, "Seed": seed}},
+        {"group": "Trim Hair Curves", "inputs": {"Replace Length": False, "Length Factor": 1.0,
+                                                 "Random Offset": float(trim_random), "Seed": seed}},   # metres
+        {"group": "Set Hair Curve Profile", "inputs": {"Radius": float(root_radius), "Shape": float(profile_shape)}},
+    ]
+    stack = hair_stack(ob.name, steps)
+    if dynamics:
+        hair_stack(ob.name, [{"group": "Hair Dynamics", "library": "dynamics"}])
+    n, pts, attrs = _evaluated_counts(ob)
+    return {"object": ob.name, "guides": len(gs), "evaluated_strands": n, "evaluated_points": pts,
+            "attributes": attrs, "stack": [s["modifier"] for s in stack["stack"]]}
+
+
+@command()
+def hair_check(object, surface):
+    from likeness import groom_check
+    return groom_check.check(bpy.data.objects[object], _obj(surface))
