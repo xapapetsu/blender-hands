@@ -51,7 +51,7 @@ MECH = {
 }
 SHADER_OF = {"jersey": "jersey", "heavy_jersey": "jersey", "rib": "rib", "fleece": "jersey",
              "denim": "denim", "stretch_denim": "denim", "twill": "twill", "poplin": "twill",
-             "viscose": "satin", "satin": "satin", "canvas": "canvas", "nylon": "satin"}
+             "viscose": "crepe", "satin": "satin", "canvas": "canvas", "nylon": "nylon"}
 
 
 # ------------------------------------------------------------------ geometry helpers
@@ -433,8 +433,14 @@ def draft_top(B, fit="regular", length="hip", sleeve="short", neck="crew", g=Non
     hem_half = sw2 * (0.92 if sleeve == "short" else 0.55 if sleeve == "long" else 0.8)
     cap_ease = 0.95 if fit != 'fitted' else 0.98     # knit sleeve heads are eased *in* (stretched) slightly
 
+    # long-sleeve cuff opening from the wrist girth (+ ease by fit), not a fraction of the bicep:
+    # once the bicep is widened for a low A-pose cap, a fractional hem turns into a bell sleeve
+    arm = m["arms"]["L"]
+    r_w = float(np.interp(g["wrist_t"], np.array(arm["arc"]), np.array(arm["radius"])))
+    wrist_half = (2 * math.pi * r_w + {"fitted": 0.035, "regular": 0.05, "relaxed": 0.07, "oversized": 0.09}[fit]) / 2
+
     def sleeve_segs(ch, sw2):
-        hem_half = sw2 * (0.92 if sleeve == "short" else 0.55 if sleeve == "long" else 0.8)
+        hem_half = sw2 * (0.92 if sleeve == "short" else 0.8) if sleeve != "long" else min(sw2 * 0.8, wrist_half)
         capR = bezier((sw2, L_sl - ch), (sw2 * 0.62, L_sl - ch + ch * 0.12), (sw2 * 0.42, L_sl), (0, L_sl), 20)
         return [("hem_C", np.array([[0, 0], [hem_half, 0]])),
                 ("underarm", np.array([[hem_half, 0], [sw2, L_sl - ch]])),

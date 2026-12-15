@@ -38,6 +38,9 @@ builds clothing, why each step exists, and the defects each step prevents. It re
 - Knit sleeve caps are eased *in*: cap length = 0.95 × armhole. Woven caps take +2–4 % ease.
   Cap height is solved by bisection. If the cap would be too low or too tall for the fit, the sleeve
   width is solved instead.
+- **Cap height is chosen for the simulation pose.** With arms raised about 45° (A-pose), the deltoid
+  needs far less cap than a hanging arm. A 7 cm cap stood up as a puff sleeve. A 4–4.7 cm "action"
+  cap with a wider sleeve lies smooth.
 - Trousers: front/back quarter hip ± 1 cm balance. The crotch extension is hip/16 at the front and
   hip/9.5 at the back. The back rise climbs 3 cm and is angled 2.8 cm for the seat.
   The waist is measured along the tilted band line (back about 2 cm higher). Measuring it at one
@@ -62,9 +65,14 @@ builds clothing, why each step exists, and the defects each step prevents. It re
 5. **Crotch extensions fold under the body.** The extension beyond the straight centre line drops
    (max to 1.5 cm below the crotch) and moves inward. It is never wrapped around the hip ring, which
    gathered 6 cm of excess at the centre back.
-6. **Pre-sew difficult seams** (`attach`). Sleeve caps and hood neck edges are moved 85 % of the way
-   onto their partners, spread smoothly into the panel by pattern-space distance (Shepard + smoothstep).
-   That is what pinning does before stitching. Large initial gaps make caps crumple.
+6. **Loft set-in sleeves onto the armhole.** The cap edge is laid exactly on the armhole loop by
+   arclength (front underarm → shoulder → back underarm). The sleeve body then blends from that loop
+   into the arm cylinder over about 7 cm. Two earlier methods failed:
+   - A plain cylinder raised the cap into the shoulder.
+   - Moving the cap edge onto the armhole (`attach`) while the interior lagged created a strip
+     stretched 3–5× that became a pleat. `garment_quality` exposed it as sleeve strain p95 = 5.6.
+
+   `attach` (Shepard-spread pre-sewing) is still used for hood neck edges.
 7. **Hood down** is placed on a cone around the neck. The angle runs CF → CB along the neck edge, and
    the face edge wraps over the shoulder to the hood tip at the centre back. A hood placed up stays up
    (stiff fleece funnel).
@@ -87,9 +95,10 @@ builds clothing, why each step exists, and the defects each step prevents. It re
 1. Bottoms first, then tops.
 2. Worn garments are added to the slice hulls, so arrangement rings clear them and hem clearance
    includes them.
-3. During the drape, only the garment body and its bands collide, through stand-in copies of the base
-   meshes (friction 0.6). Colliding with the subdivided, solidified mesh was 5× slower, and small
-   hardware (belt loops, buttons) snagged the tee into a ridge.
+3. During the drape, only the worn garment's **body** collides, through a stand-in copy of its base
+   mesh (collision shell 3 mm, friction 0.6). Colliding with the subdivided, solidified mesh was 5×
+   slower. Bands, belt loops and buttons snagged the tee hem into a crumpled ring, so they are left to
+   step 4.
 4. After welding, `_resolve_layers` ray-casts against every evaluated worn part and feathers the push
    (4 cm above an obstacle, 2 cm below).
 

@@ -71,6 +71,15 @@ def _finish(ob, B, data, fabric, shader, color, name, seam_fams, hem_spec, bands
             thickness=None, mech=None):
     """Weld, fields (hem, waist, seams, curvature), thickness, material, sewn-on bands."""
     info = PT.weld_seams(ob, data)
+    # triangles -> quads: cleaner subdivision limit surface and ~3x less OpenSubdiv memory (an all-
+    # triangle 22k-face trouser needed 2.7 GB to subdivide and OOM-killed a full-character render)
+    import math as _m
+    _bm = bmesh.new()
+    _bm.from_mesh(ob.data)
+    bmesh.ops.join_triangles(_bm, faces=_bm.faces, angle_face_threshold=_m.radians(40),
+                             angle_shape_threshold=_m.radians(40))
+    _bm.to_mesh(ob.data)
+    _bm.free()
     ob["seam_gap_mean_mm"] = info["seam_gap_mean_mm"]
     ob["seams_closed"] = info["seams_closed"]
     if ob.get("_bh_layered"):
@@ -133,6 +142,7 @@ def _finish(ob, B, data, fabric, shader, color, name, seam_fams, hem_spec, bands
     sub = ob.modifiers.new("Smooth", "SUBSURF")
     sub.levels = 1
     sub.render_levels = 1
+    sub.quality = 2
     feats = {"grain": True, "seams": seam_style(fabric, seam_arrays), "hem": (hw, hstyle)}
     feats.update(extra_feats or {})
     mat = FB.make_fabric(f"{name}_{fabric}", shader, color, features=feats)

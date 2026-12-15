@@ -33,6 +33,11 @@ FABRICS = {
               "thickness": 0.0011, "cloth": {"mass": 0.45, "tension": 40, "shear": 20, "bending": 6.0}},
     "twill": {"color": (0.42, 0.36, 0.26), "rough": 0.8, "sheen": 0.1, "structure": "twill", "pitch": 0.0009,
               "slub": 0.05, "thickness": 0.0008, "cloth": {"mass": 0.3, "tension": 25, "shear": 12, "bending": 2.0}},
+    # matte drapey wovens: viscose crepe (fine pebbled plain weave, soft sheen), nylon taffeta
+    "crepe": {"color": (0.45, 0.12, 0.12), "rough": 0.74, "sheen": 0.22, "sheen_rough": 0.5, "structure": "plain",
+              "pitch": 0.0005, "heather": 0.02, "thickness": 0.0003, "cloth": {}},
+    "nylon": {"color": (0.1, 0.1, 0.11), "rough": 0.5, "sheen": 0.25, "sheen_rough": 0.35, "structure": "plain",
+              "pitch": 0.0004, "thickness": 0.0002, "cloth": {}},
     "satin": {"color": (0.55, 0.12, 0.14), "rough": 0.22, "sheen": 0.4, "aniso": 0.75, "structure": "micro",
               "pitch": 0.0003, "thickness": 0.0004, "cloth": {"mass": 0.1, "tension": 8, "shear": 3, "bending": 0.03}},
     "canvas": {"color": (0.85, 0.84, 0.8), "rough": 0.85, "sheen": 0.05, "structure": "plain", "pitch": 0.0012,

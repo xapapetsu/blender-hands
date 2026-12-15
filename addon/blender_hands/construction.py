@@ -37,7 +37,8 @@ HEMS = {
 }
 # seam stitch style per garment family
 SEAM_STYLE = {"jersey": "overlock", "rib": "overlock", "cotton_knit": "overlock", "spandex": "flatlock",
-              "swim": "overlock", "denim": "felled", "twill": "felled", "satin": "plain", "sheer": "plain"}
+              "swim": "overlock", "denim": "felled", "twill": "felled", "satin": "plain", "sheer": "plain",
+              "crepe": "overlock", "nylon": "plain"}
 
 
 # ---------------------------------------------------------------- regions and frames
@@ -599,7 +600,8 @@ def band(ob, which, width, lift, thickness, fabric_kind, color, suffix, stitch=(
     sol.use_quality_normals = True
     sub = bo.modifiers.new("Smooth", "SUBSURF")
     sub.levels = 1
-    sub.render_levels = 2
+    sub.render_levels = 1
+    sub.quality = 2
     f = dict(features or {})
     f.setdefault("hem", (0.0, "edge_stitch", list(stitch)))
     if "grain" in ob.data.uv_layers:
@@ -655,7 +657,8 @@ def patch(ob, inside, lift, thickness, fabric_kind, color, suffix, stitch=(0.003
     sol.use_quality_normals = True
     sub = bo.modifiers.new("Smooth", "SUBSURF")
     sub.levels = 1
-    sub.render_levels = 2
+    sub.render_levels = 1
+    sub.quality = 2
     fe = dict(features or {})
     fe.setdefault("hem", (0.0, "edge_stitch", list(stitch)))
     if "grain" in ob.data.uv_layers:

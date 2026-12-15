@@ -109,7 +109,9 @@ def garment_export(garments, body="Head", out_dir="/tmp/blender_hands/export", l
             lod_objs[li] = objs
         info = {"garment": gname, "lods": {}}
         for li, objs in lod_objs.items():
-            info["lods"][li] = sum(len(o.data.polygons) for o in objs)
+            for o in objs:
+                o.data.calc_loop_triangles()
+            info["lods"][li] = {"triangles": sum(len(o.data.loop_triangles) for o in objs)}
         if bake and len(lods) > 1:
             info["normal_map"] = _bake_normals(lod_objs[0][0], lod_objs[len(lods) - 1][0], bake_size,
                                                os.path.join(out_dir, f"{gname}_N.png"))
