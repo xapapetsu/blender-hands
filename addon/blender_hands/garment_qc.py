@@ -388,3 +388,28 @@ def diag_material(attr="bh_strain"):
     nt.links.new(a.outputs["Color"], bs.inputs["Base Color"])
     nt.links.new(bs.outputs[0], o.inputs[0])
     return m
+
+
+def store_strain(ob):
+    """Per-vertex area stretch ('bh_stretch' = 3D area / pattern area of the incident faces, before
+    thickness) for stretch-dependent shading: knit loops open, yarn shows through, sheen drops."""
+    me = ob.data
+    lay = me.uv_layers.get("grain")
+    if lay is None:
+        return None
+    acc = np.zeros(len(me.vertices))
+    w = np.zeros(len(me.vertices))
+    for p in me.polygons:
+        uv = [lay.data[l].uv for l in p.loop_indices]
+        a2 = 0.5 * abs(sum(uv[i][0] * uv[(i + 1) % len(uv)][1] - uv[(i + 1) % len(uv)][0] * uv[i][1]
+                           for i in range(len(uv))))
+        if a2 < 1e-9:
+            continue
+        r = p.area / a2
+        for v in p.vertices:
+            acc[v] += r * p.area
+            w[v] += p.area
+    s = np.where(w > 0, acc / np.maximum(w, 1e-12), 1.0).astype(np.float32)
+    at = me.attributes.get("bh_stretch") or me.attributes.new("bh_stretch", "FLOAT", "POINT")
+    at.data.foreach_set("value", s)
+    return float(np.median(s))

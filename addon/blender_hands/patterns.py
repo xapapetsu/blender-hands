@@ -49,6 +49,30 @@ MECH = {
     "canvas":      (380,  80,      8.0,   25.0,  14.0,  5.0,      4,       0.0008,    "woven"),
     "nylon":       (70,   30,      1.0,   5.0,   0.4,   2.0,      2,       0.0002,    "woven"),
 }
+
+# Round 7: garment fabric names resolve to the calibrated textile library (textiles.py). The legacy
+# table above is kept as a fallback when no calibration file is present.
+LIB_OF = {"jersey": "cotton_jersey_light", "heavy_jersey": "cotton_jersey_heavy", "rib": "rib_knit",
+          "fleece": "fleece_brushed", "denim": "denim_rigid", "stretch_denim": "denim_stretch",
+          "twill": "chino_twill", "poplin": "cotton_poplin", "viscose": "viscose_crepe",
+          "satin": "satin_poly", "nylon": "nylon_taffeta"}
+
+
+def mech_of(fabric, tight=False):
+    """MECH tuple for a garment fabric: calibrated textile library first, legacy table second.
+    tight=True (skin-tight cuts: skinny jeans, compression): drape stiffness is irrelevant when the
+    fabric lies on the body, and stiff/light settings fought the collider there (F016) -> real
+    areal mass and bending <= 6."""
+    from . import textiles as TX
+    TX.load_calibration()
+    name = fabric if fabric in TX.TEXTILES else LIB_OF.get(fabric)
+    if name and name in TX.BEND_CAL:
+        m = TX.mech(name)
+        if tight:
+            gsm = TX.TEXTILES[name]["phys"][0]
+            m = (gsm,) + m[1:4] + (min(m[4], 6.0),) + m[5:]
+        return m
+    return MECH[fabric]
 SHADER_OF = {"jersey": "jersey", "heavy_jersey": "jersey", "rib": "rib", "fleece": "jersey",
              "denim": "denim", "stretch_denim": "denim", "twill": "twill", "poplin": "twill",
              "viscose": "crepe", "satin": "satin", "canvas": "canvas", "nylon": "nylon"}
@@ -887,7 +911,7 @@ def build_garment(name, panels, seams, B, h=0.012, seed=1, attach=None):
 
 
 def sew_simulate(ob, B, mech, frames=115, sew_frames=55, collider_obj=None, quality=10, pin_idx=None,
-                 callback=None, mass_scale=1.0, stiff_scale=1.0, stiff_group=None):
+                 callback=None, mass_scale=1.0, stiff_scale=1.0, stiff_group=None, shrink=None):
     """Sewing-spring cloth simulation: gravity off while the seams close, then on to settle."""
     sc = bpy.context.scene
     gsm, ten, comp, shear, bend, fric, damp, thick, kind = mech
@@ -936,6 +960,28 @@ def sew_simulate(ob, B, mech, frames=115, sew_frames=55, collider_obj=None, qual
     cl.point_cache.frame_start = 1
     cl.point_cache.frame_end = frames
     sc.frame_start, sc.frame_end = 1, frames
+    if shrink:
+        # elastic recovery: the garment is sewn at zero ease, then its rest lengths shrink by `amount`
+        # (negative ease) after the seams have closed - a stretch knit gripping the body. Cutting the
+        # panels small instead made the stretched tube squeeze itself off the legs (F015).
+        amount, f0, f1 = shrink
+        s.shrink_min = 0.0
+        s.keyframe_insert("shrink_min", frame=f0)
+        s.shrink_min = amount
+        s.keyframe_insert("shrink_min", frame=f1)
+    if bend > 2.0:
+        # stiff textiles cannot be pulled shut by sewing springs (leather/denim seams stayed open by
+        # 14-20 mm): sew with a soft bending, then ramp to the calibrated stiffness once seams closed
+        s.bending_stiffness = min(bend, 1.0)
+        s.keyframe_insert("bending_stiffness", frame=sew_frames - 10)
+        s.bending_stiffness = bend
+        s.keyframe_insert("bending_stiffness", frame=sew_frames + 15)
+    if comp > 5.0:
+        # buckling-resistant sheets (leather) must still ease a sleeve cap in while sewing
+        s.compression_stiffness = 1.0
+        s.keyframe_insert("compression_stiffness", frame=sew_frames - 10)
+        s.compression_stiffness = comp
+        s.keyframe_insert("compression_stiffness", frame=sew_frames + 15)
     ew = s.effector_weights
     ew.gravity = 0.0
     ew.keyframe_insert("gravity", frame=1)
@@ -966,12 +1012,22 @@ def weld_seams(ob, data, tol=0.02, press=4):
     bm.verts.ensure_lookup_table()
     gaps = []
     targetmap = {}
-    for _, _, pr in data["pairs"]:
+    report = {}
+    for (pa, sa), (pb, sb), pr in data["pairs"]:
+        gs = []
         for a, b in pr:
             if a == b:
                 continue
             va, vb = bm.verts[a], bm.verts[b]
             gaps.append((va.co - vb.co).length)
+            gs.append(gaps[-1])
+        if gs:
+            report[f"{pa}.{sa}|{pb}.{sb}"] = (round(float(np.mean(gs)) * 1000, 1), round(float(np.max(gs)) * 1000, 1))
+    for _, _, pr in data["pairs"]:
+        for a, b in pr:
+            if a == b:
+                continue
+            va, vb = bm.verts[a], bm.verts[b]
             mid = (va.co + vb.co) / 2
             va.co = mid
             vb.co = mid
@@ -1000,7 +1056,8 @@ def weld_seams(ob, data, tol=0.02, press=4):
     bm.free()
     me.update()
     g = np.array(gaps) if gaps else np.zeros(1)
-    return {"seam_gap_mean_mm": round(float(g.mean()) * 1000, 2), "seam_gap_max_mm": round(float(g.max()) * 1000, 2),
+    return {"seam_report": {k: v for k, v in report.items() if v[0] > 3.0},
+            "seam_gap_mean_mm": round(float(g.mean()) * 1000, 2), "seam_gap_max_mm": round(float(g.max()) * 1000, 2),
             "seams_closed": bool(np.percentile(g, 95) < tol)}
 
 

@@ -21,6 +21,9 @@ BOTTOM_EASE = {
     "straight": (0.05, 0.08, 0.10, 0.16),
     "relaxed": (0.08, 0.12, 0.14, 0.22),
     "wide": (0.10, 0.18, 0.30, 0.40),
+    # negative ease: four-way stretch knit cut ~10 % smaller than the body; the fabric is stretched on
+    # (tension, not a painted shell) and the strain field drives stretch-dependent shading (7D)
+    "compression": (0.0, 0.0, 0.0, 0.0),        # drafted at body size; negative ease = shrink in sim
 }
 
 
@@ -59,7 +62,8 @@ def draft_trousers(B, cut="skinny", length="full", rise=0.0):
     Hg = B.girth(m["hip"])
     # the waistband runs tilted (back sits ~2 cm higher than front): measure the body along that line
     Wtop = 0.5 * (B.girth(top_z + 0.008 * s) + B.girth(top_z + 0.03 * s))
-    w_ease = {"skinny": -0.005, "slim": 0.005, "straight": 0.012, "relaxed": 0.02, "wide": 0.02}[cut]
+    w_ease = {"skinny": -0.005, "slim": 0.005, "straight": 0.012, "relaxed": 0.02, "wide": 0.02,
+              "compression": 0.0}[cut]
     # "full" ends on the foot: m["ankle"] is the narrowest lower leg (well above the malleolus)
     hem_z = {"full": m["floor"] + 0.055 * s, "crop": m["ankle"] + 0.06 * s,
              "knee": m["knee"] - 0.03, "shorts": m["crotch"] - 0.1 * s, "short": m["crotch"] - 0.05 * s}[length]
@@ -264,22 +268,29 @@ def jeans_details(s):
 
 def make_trousers(kind, B, fit, fabric, color, name, p):
     from . import pattern_drafts as PD
-    cut = p.get("cut", {"jeans": "skinny", "trousers": "straight", "shorts": "relaxed"}[kind])
-    length = p.get("length", "shorts" if kind == "shorts" else "full")
-    fabric = fabric or {"jeans": "stretch_denim", "trousers": "twill", "shorts": "denim"}[kind]
-    panels, info = draft_trousers(B, cut, length)
+    cut = p.get("cut", {"jeans": "skinny", "trousers": "straight", "shorts": "relaxed",
+                         "leggings": "compression", "bike_shorts": "compression"}[kind])
+    length = p.get("length", {"shorts": "shorts", "bike_shorts": "knee"}.get(kind, "full"))
+    fabric = fabric or {"jeans": "stretch_denim", "trousers": "twill", "shorts": "denim",
+                        "leggings": "athletic_compression", "bike_shorts": "athletic_compression"}[kind]
+    stretchy = kind in ("leggings", "bike_shorts")
+    panels, info = draft_trousers(B, cut, length, rise=p.get("rise", 0.045 if stretchy else 0.0))
     arrange_trousers(B, panels, info, gap=p.get("gap", 0.006))
     ob, data = PT.build_garment(name, panels, SEAMS_TROUSERS, B, h=p.get("h", 0.01), seed=p.get("seed", 2))
     fams = {"outseam_sdf": (("outseam",), [0, 1]), "inseam_sdf": (("inseam",), [0, 1]),
             "centre_sdf": (("crotch",), [0, 2])}
     PD._mark_seams(ob, data, fams)
     col = PD._proxy_collider(B, tops=False, crotch=True)
-    mech = PT.MECH[fabric]
+    mech = PT.mech_of(fabric, tight=cut in ("skinny", "compression"))
     try:
-        sim = PT.sew_simulate(ob, B, mech, frames=p.get("frames", 115), collider_obj=col)
+        sim = PT.sew_simulate(ob, B, mech, frames=p.get("frames", 140 if stretchy else 115), collider_obj=col,
+                              shrink=(p.get("negative_ease", 0.09), 50, 95) if stretchy else None)
     finally:
         PD._drop_collider(col)
-    shader = PT.SHADER_OF[fabric]
+    shader = PT.SHADER_OF.get(fabric, fabric)
+    if kind in ("leggings", "bike_shorts"):
+        from . import garment_qc as QC
+        QC.store_strain(ob)               # stretch field for stretch-dependent shading
     s = B.m["height"] / 1.65
     extra = {}
     if fabric in ("denim", "stretch_denim") and p.get("jeans_details", True):
@@ -291,6 +302,11 @@ def make_trousers(kind, B, fit, fabric, color, name, p):
     hem = (0.013, "single") if shader == "denim" else (0.02, "blind")
     wbw = 0.038 * s
     bands = [("top", wbw, 0.0012, mech[7] * 2.4, shader, (0.003, wbw - 0.003))]
+    if stretchy:
+        # wide folded waistband (double layer + elastic), coverstitched hems, flatlock seams
+        hem = (0.015, "coverstitch")
+        wbw = 0.06 * s
+        bands = [("top", wbw, 0.0008, mech[7] * 3.0, fabric, (0.004,))]
     finfo, X, hd = PD._finish(ob, B, data, fabric, shader, color, name, fams, hem, bands, extra_feats=extra, mech=mech)
     # topstitched construction lines from pattern space
     mat = ob.data.materials[0]
@@ -383,12 +399,12 @@ def make_skirt(B, fit, fabric, color, name, p):
     fams = {"side_sdf": (("side",), [0])}
     PD._mark_seams(ob, data, fams)
     col = PD._proxy_collider(B, tops=False, crotch=True)
-    mech = PT.MECH[fabric]
+    mech = PT.mech_of(fabric)
     try:
         sim = PT.sew_simulate(ob, B, mech, frames=p.get("frames", 110), collider_obj=col)
     finally:
         PD._drop_collider(col)
-    shader = PT.SHADER_OF[fabric]
+    shader = PT.SHADER_OF.get(fabric, fabric)
     wbw = 0.03 * s
     bands = [("top", wbw, 0.001, mech[7] * 3, shader, (0.003,))]
     finfo, X, hd = PD._finish(ob, B, data, fabric, shader, color, name, fams, (0.012, "blind"), bands, mech=mech)

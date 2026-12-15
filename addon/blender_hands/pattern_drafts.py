@@ -123,7 +123,7 @@ def _finish(ob, B, data, fabric, shader, color, name, seam_fams, hem_spec, bands
         a = me.attributes.get(nm) or me.attributes.new(nm, "FLOAT", "POINT")
         a.data.foreach_set("value", np.asarray(arr, np.float32))
     me.shade_smooth()
-    mech = mech or PT.MECH[fabric]
+    mech = mech or PT.mech_of(fabric)
     thick = thickness or mech[7]
     hw, hstyle = hem_spec
     w = CN.hem_band_weight(hd_arr, hw)
@@ -156,7 +156,10 @@ def _finish(ob, B, data, fabric, shader, color, name, seam_fams, hem_spec, bands
 
 
 def seam_style(fabric, seam_arrays):
-    style = CN.SEAM_STYLE.get(PT.SHADER_OF.get(fabric, fabric), "overlock")
+    from . import textiles as TX
+    sk = PT.SHADER_OF.get(fabric, fabric)
+    sk = TX.TEXTILES[sk]["shader"] if sk in TX.TEXTILES else sk
+    style = CN.SEAM_STYLE.get(sk, "overlock")
     return {k: style for k in seam_arrays}
 
 
@@ -192,7 +195,7 @@ def _covered(B, ob, hd_arr):
 def make(kind, B, fit, fabric, color, name, p):
     if kind in ("tee", "longsleeve", "sweatshirt"):
         return make_top(kind, B, fit, fabric, color, name, p)
-    if kind in ("trousers", "shorts", "jeans"):
+    if kind in ("trousers", "shorts", "jeans", "leggings", "bike_shorts"):
         from . import pattern_bottoms
         return pattern_bottoms.make_trousers(kind, B, fit, fabric, color, name, p)
     if kind == "skirt":
@@ -290,7 +293,7 @@ def _kangaroo_pocket(ob, B, fabric, color, name):
     half = wb + (wt - wb) * t
     sd = np.maximum.reduce([np.abs(pu) - half, y0 - pv, pv - y1])
     inside = np.where(pid == 0, -sd, -1.0)
-    return CN.patch(ob, inside, 0.0012, PT.MECH[fabric][7] * 2, PT.SHADER_OF[fabric], color, "pocket",
+    return CN.patch(ob, inside, 0.0012, PT.mech_of(fabric)[7] * 2, PT.SHADER_OF.get(fabric, fabric), color, "pocket",
                     stitch=(0.004,))
 
 
@@ -367,7 +370,8 @@ def make_top(kind, B, fit, fabric, color, name, p):
                   ("front", "neck_L", "hood_N", "neckF"), ("back", "neck_L", "hood_N", "neckB"),
                   ("hood_P", "crown", "hood_N", "crown")]
         attach.update({"hood_P": 0.06, "hood_N": 0.06})
-    sewn_collar = (not hood) and p.get("collar", "sewn") == "sewn"
+    # rib collars belong to knits; wovens/leather get a bound (faced) neckline instead
+    sewn_collar = (not hood) and p.get("collar", "sewn") == "sewn" and PT.mech_of(fabric)[8] == "knit"
     if sewn_collar:
         byn = {q.name: q for q in panels}
         cw = {"tee": 0.018, "longsleeve": 0.016, "sweatshirt": 0.022}.get(kind, 0.018) * B.m["height"] / 1.65
@@ -389,11 +393,11 @@ def make_top(kind, B, fit, fabric, color, name, p):
         vg.add([int(i) for i in np.nonzero(data["pid"] == k_col)[0]], 1.0, "REPLACE")
         stiff_group = ("rib_tension", p.get("rib_tension_mult", 5.0))
     col = _proxy_collider(B, tops=True)
-    mech = PT.MECH[fabric]
+    mech = PT.mech_of(fabric)
     try:
         sim = PT.sew_simulate(ob, B, mech, frames=p.get("frames", 95), collider_obj=col,
                               mass_scale=p.get("mass_scale", 1.0), stiff_scale=p.get("stiff_scale", 1.0),
-                              stiff_group=stiff_group)
+                              stiff_group=stiff_group, sew_frames=p.get("sew_frames", 55))
     finally:
         _drop_collider(col)
     hem = (0.018, "coverstitch") if fabric in ("jersey",) else (0.0, "none")
@@ -403,7 +407,7 @@ def make_top(kind, B, fit, fabric, color, name, p):
                  ("cuff_L", 0.055, 0.0013, 0.002, "rib", (0.004,)), ("cuff_R", 0.055, 0.0013, 0.002, "rib", (0.004,))]
         if not hood and not sewn_collar:
             bands.insert(0, ("top", 0.02, 0.0012, 0.002, "rib", (0.004,)))
-    finfo, X, hd = _finish(ob, B, data, fabric, PT.SHADER_OF[fabric], color, name, fams, hem, bands, mech=mech)
+    finfo, X, hd = _finish(ob, B, data, fabric, PT.SHADER_OF.get(fabric, fabric), color, name, fams, hem, bands, mech=mech)
     if sewn_collar:
         _collar_finish(ob, len(panels) - 1, color, name)
     if kind == "hoodie" and p.get("pocket", True):

@@ -126,8 +126,18 @@ class _G:
         return acc
 
 
-def make_fabric(name, kind, color=None, features=None):
-    spec = FABRICS.get(kind, FABRICS["jersey"])
+def make_fabric(name, kind, color=None, features=None, overrides=None):
+    """kind may be a shader kind (FABRICS) or a textile-library name (textiles.TEXTILES), whose
+    shader kind + overrides are used."""
+    ov = dict(overrides or {})
+    if kind not in FABRICS:
+        from . import textiles as _TX
+        if kind in _TX.TEXTILES:
+            t = _TX.TEXTILES[kind]
+            ov = {**t.get("sh", {}), **ov}
+            kind = t["shader"]
+    spec = dict(FABRICS.get(kind, FABRICS["jersey"]))
+    spec.update(ov)
     feats = features or {}
     mat = bpy.data.materials.get(name) or bpy.data.materials.new(name)
     mat.use_nodes = True

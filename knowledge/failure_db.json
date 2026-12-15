@@ -227,5 +227,74 @@
   "validation": "neck opening stand-off median 14.6 -> 7.8 mm; clay close-up shows hugging rib",
   "confidence": "confirmed (sweep s12-s15)",
   "status": "validated on tee"
+ },
+ {
+  "id": "F014",
+  "symptom": "all fabrics drape alike (limp); insufficient textile differentiation even in clay",
+  "categories": [
+   "all fabrics"
+  ],
+  "root_cause": "legacy MECH bending (jersey 1.2, denim 9) is tiny relative to the per-vertex mass (0.15 kg/vertex for 160 gsm, ~10^4 x real): virtual Cusick drape coefficient ~0.15 for bend 0.05-5 (chiffon-like) for every textile",
+  "repro": "textiles.drape_test(mech('cotton_jersey_light', bend=b)) for b in 0.05..5 -> dc 0.146-0.204",
+  "failed_fixes": [],
+  "fix": "calibrate effective stiffness per textile to literature drape coefficients with a virtual Cusick test (30 cm specimen, 18 cm disc); bend capped at 60 with mass reduced beyond (solver tunnels through colliders at bend >= ~200)",
+  "prevention": "garments take mechanics from textiles.mech() (calibration file); drape test is a regression check",
+  "validation": "pending: same-pattern shirt in silk/cotton/denim/leather clay renders",
+  "confidence": "root cause confirmed by measurement",
+  "status": "fix in progress"
+ },
+ {
+  "id": "E002",
+  "symptom": "experiment: Blender cloth at high bending",
+  "categories": [
+   "simulation"
+  ],
+  "root_cause": "bend 200/600 at quality 10: specimen tunnels through the collider (z -2.8 / -4.1 m)",
+  "repro": "drape_test bend 200",
+  "failed_fixes": [],
+  "fix": "cap bend 60, scale mass down for stiffer textiles (same E = bend/mass)",
+  "prevention": "textiles.BEND_MAX",
+  "validation": "E 200 -> dc 0.55 stable, E 1000 -> 0.97",
+  "confidence": "confirmed",
+  "status": "validated"
+ },
+ {
+  "id": "F015",
+  "symptom": "pattern-sewn compression leggings slide off the legs, tear and invert (waist -25 cm, 33 % inverted faces, lower legs inside the body)",
+  "categories": [
+   "leggings",
+   "compression"
+  ],
+  "root_cause": "Blender collision clearance (~4.5 mm) makes any zero/negative-ease tube smaller than its collision envelope -> squeezed like a cone and pushed down by gravity; low drape-calibrated mass made it worse",
+  "repro": "pattern_garment kind=leggings (cut compression), ease -10 % or ease 0 + shrink_min 9 %",
+  "failed_fixes": [
+   "negative-ease draft",
+   "sew at 0 ease then animate shrink_min 0->0.09",
+   "higher tension 28 + friction 9"
+  ],
+  "fix": "NOT pattern-simulated: compression garments stay on the fitted-shell path (clothing.garment) and get realism from seams/bindings/strain shading (7D)",
+  "prevention": "use pattern sim only for garments with positive ease >= the solver clearance",
+  "validation": "n/a",
+  "confidence": "confirmed (3 attempts)",
+  "status": "approach rejected; experimental code kept (kind=leggings in pattern_garment)"
+ },
+ {
+  "id": "F016",
+  "symptom": "skinny jeans crumple/invert with drape-calibrated denim (8-34 % inverted faces, 1 % inside body)",
+  "categories": [
+   "skinny jeans",
+   "tight wovens"
+  ],
+  "root_cause": "drape calibration gives denim E ~900-1750 -> bend 60 and vertex mass x0.03-0.25; stiff/light cloth fights the collider in tight regions (crotch, knees)",
+  "repro": "regression 'jeans' with textile library mechanics",
+  "failed_fixes": [
+   "mass floor 0.25",
+   "bend cap 20 for garments"
+  ],
+  "fix": "tight cuts use real areal mass and bend <= 6 (drape irrelevant on the body); loose garments use the calibrated E with bend <= 20 and mass >= 0.25x",
+  "prevention": "mech_of(fabric, tight=...)",
+  "validation": "jeans regression PASS (0.0 % inside, 1.55 % inverted)",
+  "confidence": "confirmed",
+  "status": "validated"
  }
 ]

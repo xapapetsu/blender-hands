@@ -1,101 +1,25 @@
 {
- "tee_regular": {
-  "secs": 49.1,
-  "F008_no_seam_holes": {
-   "pass": true,
-   "value": [
-    36,
-    90,
-    29,
-    29
-   ]
-  },
-  "seams_closed": {
-   "pass": true,
-   "value": 0.59
-  },
-  "body_penetration": {
-   "pass": true,
-   "value": 0.17
-  },
-  "F002_inverted_faces": {
-   "pass": true,
-   "value": 1.58
-  },
-  "F009_sleeve_weft_p50": {
-   "pass": true,
-   "value": [
-    1.011,
-    0.999
-   ]
-  }
- },
- "longsleeve_fitted": {
-  "secs": 81.8,
-  "F008_no_seam_holes": {
-   "pass": true,
-   "value": [
-    32,
-    78,
-    14,
-    14
-   ]
-  },
-  "seams_closed": {
-   "pass": true,
-   "value": 0.74
-  },
-  "body_penetration": {
-   "pass": true,
-   "value": 0.18
-  },
-  "F009_sleeve_weft_p50": {
-   "pass": true,
-   "value": [
-    1.006,
-    1.001
-   ]
-  }
- },
- "skirt_aline": {
-  "secs": 66.1,
-  "F008_no_seam_holes": {
-   "pass": true,
-   "value": [
-    114,
-    56
-   ]
-  },
-  "seams_closed": {
-   "pass": true,
-   "value": 0.24
-  },
-  "body_penetration": {
-   "pass": true,
-   "value": 0.0
-  }
- },
  "jeans": {
-  "secs": 227.9,
+  "secs": 230.2,
   "F008_no_seam_holes": {
    "pass": true,
    "value": [
-    22,
     54,
+    22,
     22
    ]
   },
   "seams_closed": {
    "pass": true,
-   "value": 1.96
+   "value": 1.45
   },
   "body_penetration": {
    "pass": true,
-   "value": 0.07
+   "value": 0.0
   },
   "F002_inverted_faces": {
    "pass": true,
-   "value": 0.96
+   "value": 1.55
   }
  }
 }

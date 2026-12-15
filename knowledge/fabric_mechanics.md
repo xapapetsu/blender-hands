@@ -1,5 +1,59 @@
 # Fabric mechanics, materials and quality criteria
 
+## 0. Round 7: calibrated textile library (`textiles.py`) — supersedes the MECH table below
+
+Every textile has a physical layer (gsm, thickness, construction, stretch %, Cusick drape
+coefficient target), a simulation layer (tension from stretch class, shear, compression, friction,
+damping, **effective bending E calibrated with a virtual Cusick drape test**) and a shader layer
+(fabrics.py kind + overrides). Garments built with any library name (`fabric="silk_charmeuse"`)
+or a legacy name (jersey -> cotton_jersey_light, denim -> denim_rigid, ...).
+
+**Virtual Cusick test:** 30 cm specimen on an 18 cm disc (the standard sizes: Sanad et al. 2012),
+h = 1 cm, 110 frames; DC = (shadow - disc)/(specimen - disc) by rasterising the projection.
+
+**Why:** the legacy bending values (jersey 1.2, denim 9) gave DC ~0.15 for every fabric (chiffon-like)
+because Blender vertex mass at 0.15 kg/vertex dwarfs them (F014). Calibrated E spans 0.02 (silk) to
+3670 (leather).
+
+**Solver limits (measured):** bending >= ~200 tunnels through colliders -> bend capped at 60 and mass
+reduced instead (E = bend/mass). In garment sims mass < 0.25x and bend > 20 destabilise sewing and
+collisions (F016) -> garments saturate at E = 80 (bend 20, mass 0.25); denim/leather therefore drape
+less stiffly in garments than their calibrated DC. Skin-tight cuts use real mass and bend <= 6.
+Silk cannot get below DC 0.25-0.29 at 1 cm resolution (mesh too coarse for its fold wavelength).
+Compression knits are unstable in the drape test and in negative-ease pattern sims (F015).
+
+| textile | DC target | DC simulated | calibrated E |
+|---|---|---|---|
+| cotton_jersey_light | 0.38 | 0.373 | 72.88 |
+| cotton_jersey_heavy | 0.52 | 0.509 | 229.40 |
+| french_terry | 0.60 | 0.568 | 464.87 |
+| fleece_brushed | 0.66 | 0.699 | 573.50 |
+| rib_knit | 0.45 | 0.443 | 144.97 |
+| cotton_elastane | 0.40 | 0.302 | 193.17 |
+| athletic_compression | 0.42 | unstable | 309.92 |
+| swim_tricot | 0.35 | unstable | 229.40 |
+| denim_rigid | 0.82 | 0.782 | 1753.13 |
+| denim_stretch | 0.74 | 0.761 | 912.55 |
+| cotton_poplin | 0.62 | 0.642 | 157.98 |
+| chino_twill | 0.72 | 0.733 | 573.50 |
+| linen | 0.68 | 0.644 | 406.64 |
+| wool_suiting | 0.58 | 0.596 | 314.21 |
+| polyester_plain | 0.50 | 0.48 | 107.30 |
+| nylon_taffeta | 0.55 | 0.537 | 82.91 |
+| silk_charmeuse | 0.24 | 0.248 | 0.02 |
+| satin_poly | 0.36 | 0.356 | 22.84 |
+| viscose_crepe | 0.30 | 0.296 | 14.86 |
+| leather_lamb | 0.90 | 0.834 | 3670.28 |
+| suede | 0.86 | 0.748 | 1761.73 |
+| rubber | 0.95 | 0.699 | 1174.49 |
+| shoe_mesh | 0.80 | 0.839 | 920.12 |
+
+Evidence: the same tee pattern in silk / cotton jersey / denim / leather
+(`deliver/r7_same_pattern_4_textiles_clay.jpg`): silk clings with fine flutes, jersey drapes
+softly, denim stands away with broad tubes, leather is boxiest. Leather vs denim are close
+(both capped at E = 80 in garments) — known limitation.
+
+
 ## 1. Mechanics table (`patterns.MECH`)
 
 Values are Blender cloth parameters calibrated at a ~1 cm mesh. Mass scales with areal density

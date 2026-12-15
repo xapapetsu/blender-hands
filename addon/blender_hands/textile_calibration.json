@@ -1,0 +1,196 @@
+{
+ "cotton_jersey_light": {
+  "textile": "cotton_jersey_light",
+  "bend": 72.8834,
+  "dc": 0.373,
+  "target": 0.38,
+  "nodes": 7,
+  "secs": 54
+ },
+ "cotton_jersey_heavy": {
+  "textile": "cotton_jersey_heavy",
+  "bend": 229.3993,
+  "dc": 0.509,
+  "target": 0.52,
+  "nodes": 4,
+  "secs": 50,
+  "refined": true
+ },
+ "french_terry": {
+  "textile": "french_terry",
+  "bend": 464.8747,
+  "dc": 0.568,
+  "target": 0.6,
+  "nodes": 4,
+  "secs": 51,
+  "refined": true
+ },
+ "fleece_brushed": {
+  "textile": "fleece_brushed",
+  "bend": 573.4983,
+  "dc": 0.699,
+  "target": 0.66,
+  "nodes": 6,
+  "secs": 53
+ },
+ "rib_knit": {
+  "textile": "rib_knit",
+  "bend": 144.965,
+  "dc": 0.443,
+  "target": 0.45,
+  "nodes": 6,
+  "secs": 52
+ },
+ "cotton_elastane": {
+  "textile": "cotton_elastane",
+  "bend": 193.1672,
+  "dc": 0.302,
+  "target": 0.4,
+  "nodes": 3,
+  "secs": 46,
+  "refined": true
+ },
+ "athletic_compression": {
+  "textile": "athletic_compression",
+  "bend": 309.9165,
+  "dc": NaN,
+  "target": 0.42,
+  "nodes": 3,
+  "secs": 43,
+  "refined": true
+ },
+ "swim_tricot": {
+  "textile": "swim_tricot",
+  "bend": 229.3993,
+  "dc": NaN,
+  "target": 0.35,
+  "nodes": 3,
+  "secs": 41,
+  "refined": true
+ },
+ "denim_rigid": {
+  "textile": "denim_rigid",
+  "bend": 1753.1258,
+  "dc": 0.782,
+  "target": 0.82,
+  "nodes": 2,
+  "secs": 59
+ },
+ "denim_stretch": {
+  "textile": "denim_stretch",
+  "bend": 912.5498,
+  "dc": 0.761,
+  "target": 0.74,
+  "nodes": 4,
+  "secs": 54,
+  "refined": true
+ },
+ "cotton_poplin": {
+  "textile": "cotton_poplin",
+  "bend": 157.9765,
+  "dc": 0.642,
+  "target": 0.62,
+  "nodes": 6,
+  "secs": 57
+ },
+ "chino_twill": {
+  "textile": "chino_twill",
+  "bend": 573.4983,
+  "dc": 0.733,
+  "target": 0.72,
+  "nodes": 5,
+  "secs": 58
+ },
+ "linen": {
+  "textile": "linen",
+  "bend": 406.6445,
+  "dc": 0.644,
+  "target": 0.68,
+  "nodes": 3,
+  "secs": 58
+ },
+ "wool_suiting": {
+  "textile": "wool_suiting",
+  "bend": 314.215,
+  "dc": 0.596,
+  "target": 0.58,
+  "nodes": 6,
+  "secs": 58
+ },
+ "polyester_plain": {
+  "textile": "polyester_plain",
+  "bend": 107.3027,
+  "dc": 0.48,
+  "target": 0.5,
+  "nodes": 5,
+  "secs": 55
+ },
+ "nylon_taffeta": {
+  "textile": "nylon_taffeta",
+  "bend": 82.913,
+  "dc": 0.537,
+  "target": 0.55,
+  "nodes": 5,
+  "secs": 55
+ },
+ "silk_charmeuse": {
+  "textile": "silk_charmeuse",
+  "bend": 0.0204,
+  "dc": 0.248,
+  "target": 0.24,
+  "nodes": 13,
+  "secs": 56,
+  "refined": true
+ },
+ "satin_poly": {
+  "textile": "satin_poly",
+  "bend": 22.8393,
+  "dc": 0.356,
+  "target": 0.36,
+  "nodes": 9,
+  "secs": 52
+ },
+ "viscose_crepe": {
+  "textile": "viscose_crepe",
+  "bend": 14.8606,
+  "dc": 0.296,
+  "target": 0.3,
+  "nodes": 9,
+  "secs": 53
+ },
+ "leather_lamb": {
+  "textile": "leather_lamb",
+  "bend": 3670.2779,
+  "dc": 0.834,
+  "target": 0.9,
+  "nodes": 2,
+  "secs": 54,
+  "refined": true
+ },
+ "suede": {
+  "textile": "suede",
+  "bend": 1761.7334,
+  "dc": 0.748,
+  "target": 0.86,
+  "nodes": 2,
+  "secs": 55,
+  "refined": true
+ },
+ "rubber": {
+  "textile": "rubber",
+  "bend": 1174.4889,
+  "dc": 0.699,
+  "target": 0.95,
+  "nodes": 2,
+  "secs": 48,
+  "refined": true
+ },
+ "shoe_mesh": {
+  "textile": "shoe_mesh",
+  "bend": 920.1175,
+  "dc": 0.839,
+  "target": 0.8,
+  "nodes": 3,
+  "secs": 48
+ }
+}
