@@ -293,7 +293,7 @@ def make_top(kind, B, fit, fabric, color, name, p):
                                 split_neck=hood)
     PT.arrange_top(B, panels, info, gap=p.get("gap", 0.03))
     seams = list(PT.SEAMS_TOP) + _cap_seams(panels, None)
-    attach = {"sleeve_L": p.get("attach_r", 0.14), "sleeve_R": p.get("attach_r", 0.14)}
+    attach = {}                       # sleeves are lofted onto the armholes (patterns.arrange_top)
     if hood:
         byn = {q.name: q for q in panels}
         hP, hN = draft_hood(B, byn["front"], byn["back"], B.m["height"] / 1.65)

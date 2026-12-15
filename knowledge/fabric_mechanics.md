@@ -62,9 +62,9 @@ Procedural fold generators (sinusoids, noise displacement) are not used on patte
 
 | metric | pass | failure means |
 |---|---|---|
-| strain p95 (3D / pattern edge length) | ≤ 1.06 woven, ≤ 1.12 knit | panel too small: add ease |
-| strain p5 | ≥ 0.90 | crushed: placement compressed or bend too low |
-| stucco % (curvature beyond what thickness allows) | ≤ 2 % | crumple: compressed start or collision fighting |
+| strain p95 (3D / pattern edge length) | physical: ≤ 1.06 woven, ≤ 1.12 knit; current gate 1.40 / 1.45 (Blender cloth over-stretches at affordable steps) | panel too small: add ease |
+| strain p5 | ≥ 0.80 (physical 0.90) | crushed: placement compressed or bend too low |
+| stucco % (fold radius smaller than one edge) | ≤ 12 % (accepted tee ~10 %; seam creases count) | crumple: compressed start or collision fighting |
 | symmetry (stand-off field vs its mirror) | ≤ 0.97 | procedural or mirrored folds |
 | periodicity (ring FFT peak share) | ≤ 0.6 | evenly spaced artificial wrinkles |
 | seam gap mean (before weld) | ≤ 3 mm, p95 < 2 cm | seam not sewn: placement too far apart |

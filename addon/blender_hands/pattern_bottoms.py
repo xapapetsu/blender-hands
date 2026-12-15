@@ -60,7 +60,8 @@ def draft_trousers(B, cut="skinny", length="full", rise=0.0):
     # the waistband runs tilted (back sits ~2 cm higher than front): measure the body along that line
     Wtop = 0.5 * (B.girth(top_z + 0.008 * s) + B.girth(top_z + 0.03 * s))
     w_ease = {"skinny": -0.005, "slim": 0.005, "straight": 0.012, "relaxed": 0.02, "wide": 0.02}[cut]
-    hem_z = {"full": m["ankle"] - 0.004 * s, "crop": m["ankle"] + 0.06 * s,
+    # "full" ends on the foot: m["ankle"] is the narrowest lower leg (well above the malleolus)
+    hem_z = {"full": m["floor"] + 0.055 * s, "crop": m["ankle"] + 0.06 * s,
              "knee": m["knee"] - 0.03, "shorts": m["crotch"] - 0.1 * s, "short": m["crotch"] - 0.05 * s}[length]
     y_c = m["crotch"] - hem_z + 0.004
     y_hip = y_c + (m["hip"] - m["crotch"])

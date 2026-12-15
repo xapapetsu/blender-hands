@@ -450,8 +450,10 @@ def draft_top(B, fit="regular", length="hip", sleeve="short", neck="crew", g=Non
                 hi = ch
         return 0.5 * (lo + hi)
     ch = solve_cap(sw2)
-    min_cap = {"fitted": 0.085, "regular": 0.06, "relaxed": 0.045, "oversized": 0.03}[fit] * s
-    max_cap = min_cap * 1.35
+    # cap height for the *simulation pose*: with arms raised ~45 deg (A-pose) the deltoid needs far less
+    # cap than a hanging arm; a tall cap stands up as a puff. Lower cap -> wider sleeve (action sleeve).
+    min_cap = {"fitted": 0.06, "regular": 0.042, "relaxed": 0.035, "oversized": 0.028}[fit] * s
+    max_cap = min_cap * 1.12
     if ch < min_cap:
         # a cap that low cannot be sewn into this armhole: narrow the sleeve until it matches
         lo_w, hi_w = 0.05, sw2
@@ -564,7 +566,41 @@ def arrange_top(B, panels, info, gap=0.03):
                 th = math.pi * V[i, 0] / max(hw_row, 1e-6)
                 out[i] = c + Rp * (math.cos(th) * up + math.sin(th) * sd)
             return out
-        panel.place = sleeve_map
+
+        # lofted placement: the cap edge is laid exactly onto the armhole loop (by arclength: front
+        # underarm -> shoulder -> back underarm), and the sleeve body blends from that loop into the
+        # arm cylinder over ~7 cm. Seam edges start sewn and nothing starts stretched or compressed.
+        def loft_map(V, side=side, panel=panel, cyl=sleeve_map, C=C):
+            Q = cyl(V)
+            capR = panel.seg("cap_R")                      # (sw2, L-ch) -> (0, L), u>0 = front
+            ca = np.r_[0, np.cumsum(np.linalg.norm(np.diff(capR, axis=0), axis=1))]
+            Lc = ca[-1]
+            o = np.argsort(capR[:, 0])
+            capy = lambda u: np.interp(np.abs(u), capR[o, 0], capR[o, 1])
+            s_from_corner = lambda u: np.interp(np.abs(u), capR[o, 0], ca[o])   # 0 at corner, Lc at top
+            u, v = V[:, 0], V[:, 1]
+            g = np.where(u >= 0, s_from_corner(u) / (2 * Lc), 1 - s_from_corner(u) / (2 * Lc))
+            fr = front.place(front.seg("armhole_R")); fl = front.place(front.seg("armhole_L"))
+            br = back.place(back.seg("armhole_R")); bl = back.place(back.seg("armhole_L"))
+            fa = fr if np.sign(fr[:, 0].mean() - cx) == side else fl
+            ba = br if np.sign(br[:, 0].mean() - cx) == side else bl
+            if fa[0, 2] > fa[-1, 2]:
+                fa = fa[::-1]                                 # underarm -> shoulder
+            if ba[0, 2] > ba[-1, 2]:
+                ba = ba[::-1]
+            loop = np.r_[fa, ba[::-1][1:]]                    # front underarm -> shoulder -> back underarm
+            la = np.r_[0, np.cumsum(np.linalg.norm(np.diff(loop, axis=0), axis=1))]
+            la /= la[-1]
+            A = np.c_[[np.interp(g, la, loop[:, k]) for k in range(3)]].T
+            d0 = C[min(2, len(C) - 1)] - C[0]
+            d0 /= np.linalg.norm(d0)
+            d = np.maximum(capy(u) - v, 0.0)
+            # push the loop point outward from the arm axis a little (seam allowance stand-off)
+            w = np.clip(d / 0.07, 0, 1)
+            w = w * w * (3 - 2 * w)
+            P = A + d0[None, :] * d[:, None]
+            return P * (1 - w)[:, None] + Q * w[:, None]
+        panel.place = loft_map
 
 
 SEAMS_TOP = [("front", "side_R", "back", "side_R"), ("front", "side_L", "back", "side_L"),
@@ -836,9 +872,9 @@ def pattern_garment(body, kind="tee", fit="regular", fabric=None, color=None, na
         if p.get("layer", True) else []
     stand = []
     for o in worn:
-        # only the garment and its bands collide during the drape (small hardware would snag the
-        # cloth into a ridge); belt loops, buttons, rivets are cleared afterwards by _resolve_layers
-        for src in [o] + [ch for ch in o.children if ch.type == "MESH" and "band" in ch.get("bh_part", "")]:
+        # only the garment body collides during the drape: its sewn-on parts (bands 1-2 mm proud,
+        # belt loops, buttons, rivets) snagged the cloth into ridges; _resolve_layers clears them after
+        for src in [o]:
             me_c = src.data.copy()
             st = bpy.data.objects.new("_bh_layer_" + src.name, me_c)
             st.matrix_world = src.matrix_world.copy()
