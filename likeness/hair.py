@@ -238,21 +238,30 @@ def material():
     nt.links.new(sel.outputs[0], gate.inputs[1])
     nt.links.new(gate.outputs[0], tip.inputs[0])
     nt.links.new(pw.outputs[0], tip.inputs[1])
-    # base: soft black-brown with per-strand variation
-    base = nt.nodes.new("ShaderNodeMix")
-    base.data_type = "RGBA"
-    base.inputs["A"].default_value = (0.006, 0.004, 0.0042, 1)
-    base.inputs["B"].default_value = (0.016, 0.009, 0.009, 1)
-    nt.links.new(info.outputs["Random"], base.inputs["Factor"])
-    col = nt.nodes.new("ShaderNodeMix")
-    col.data_type = "RGBA"
-    nt.links.new(base.outputs["Result"], col.inputs["A"])
-    col.inputs["B"].default_value = (0.065, 0.002, 0.005, 1)     # deep crimson dye: reads red in light, never pink
-    nt.links.new(tip.outputs[0], col.inputs["Factor"])
-    nt.links.new(col.outputs["Result"], h.inputs["Color"])
-    h.inputs["Roughness"].default_value = 0.38
-    h.inputs["Radial Roughness"].default_value = 0.4
-    h.inputs["Coat"].default_value = 0.04
+    # melanin parametrisation (physically based black hair; COLOR mode turns the TRT lobe pink on
+    # near-black colours under bright light). Dyed strands = bleached (lower melanin) + red tint.
+    h.parametrization = "MELANIN"
+    mel = nt.nodes.new("ShaderNodeMix")
+    mel.data_type = "FLOAT"
+    mel.inputs["A"].default_value = 0.96
+    mel.inputs["B"].default_value = 0.78
+    nt.links.new(tip.outputs[0], mel.inputs["Factor"])
+    jit = nt.nodes.new("ShaderNodeMath")
+    jit.operation = "MULTIPLY_ADD"
+    jit.inputs[1].default_value = 0.05
+    nt.links.new(info.outputs["Random"], jit.inputs[0])
+    nt.links.new(mel.outputs["Result"], jit.inputs[2])
+    nt.links.new(jit.outputs[0], h.inputs["Melanin"])
+    h.inputs["Melanin Redness"].default_value = 0.12
+    tint = nt.nodes.new("ShaderNodeMix")
+    tint.data_type = "RGBA"
+    tint.inputs["A"].default_value = (1, 1, 1, 1)
+    tint.inputs["B"].default_value = (0.8, 0.015, 0.05, 1)      # crimson dye
+    nt.links.new(tip.outputs[0], tint.inputs["Factor"])
+    nt.links.new(tint.outputs["Result"], h.inputs["Tint"])
+    h.inputs["Roughness"].default_value = 0.36
+    h.inputs["Radial Roughness"].default_value = 0.45
+    h.inputs["Coat"].default_value = 0.0
     h.inputs["Random Roughness"].default_value = 0.2
     nt.links.new(info.outputs["Random"], h.inputs["Random"])
     nt.links.new(h.outputs[0], out.inputs[0])

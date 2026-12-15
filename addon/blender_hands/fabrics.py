@@ -10,14 +10,14 @@ from .ops import command
 FABRICS = {
     #            base colour (linear)        roughness  sheen  coat   structure   cloth sim props
     "jersey": {"color": (0.78, 0.76, 0.72), "rough": 0.86, "sheen": 0.25, "structure": "knit", "pitch": 0.0012,
-               "cloth": {"mass": 0.15, "tension": 10, "shear": 4, "bending": 0.08}},
+               "cloth": {"mass": 0.15, "tension": 10, "shear": 4, "bending": 0.35}},
     "rib": {"color": (0.75, 0.74, 0.72), "rough": 0.85, "sheen": 0.2, "structure": "rib", "pitch": 0.0022,
             "cloth": {"mass": 0.2, "tension": 12, "shear": 5, "bending": 0.2}},
     "cotton_knit": {"color": (0.8, 0.8, 0.8), "rough": 0.88, "sheen": 0.2, "structure": "knit", "pitch": 0.0011,
                     "cloth": {"mass": 0.15, "tension": 10, "shear": 4, "bending": 0.08}},
     "spandex": {"color": (0.03, 0.03, 0.035), "rough": 0.62, "sheen": 0.45, "structure": "micro",
                 "pitch": 0.0005, "cloth": {"mass": 0.12, "tension": 6, "shear": 3, "bending": 0.05}},
-    "swim": {"color": (0.08, 0.12, 0.35), "rough": 0.5, "sheen": 0.35, "coat": 0.04, "structure": "micro",
+    "swim": {"color": (0.08, 0.12, 0.35), "rough": 0.6, "sheen": 0.25, "structure": "micro",
              "pitch": 0.0005, "cloth": {"mass": 0.12, "tension": 6, "shear": 3, "bending": 0.05}},
     "sheer": {"color": (0.02, 0.018, 0.018), "rough": 0.45, "sheen": 0.5, "structure": "micro", "pitch": 0.0004,
               "alpha": True, "cloth": {"mass": 0.05, "tension": 5, "shear": 2, "bending": 0.02}},

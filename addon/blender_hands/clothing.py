@@ -182,7 +182,8 @@ def arm_param(P, m):
 
 @command()
 def body_measure(object):
-    m = measure_body(_world_verts(_obj(object)))
+    with _NoMask(_obj(object)):
+        m = measure_body(_world_verts(_obj(object)))
     return {k: (round(v, 4) if isinstance(v, float) else v) for k, v in m.items()}
 
 
@@ -285,7 +286,7 @@ def garment_field(kind, P, N, m, p):
         f = np.minimum(below(m["waist"]), above(m["crotch"] - p.get("inseam", 0.10) * H))
         f = np.minimum(f, no_arms())
     elif kind == "swimsuit":
-        f = _smoothmin(neckline(0.12 * H, 0.16 * H, 0.07 * H), leg_line(p.get("leg_rise", 0.10)), 0.008)
+        f = _smoothmin(neckline(p.get("neck_front", 0.15) * H, p.get("neck_back", 0.2) * H, 0.075 * H), leg_line(p.get("leg_rise", 0.10)), 0.008)
         f = np.minimum(f, no_arms())
         armhole = [np.linalg.norm(P - np.array(a["shoulder"]) - np.array([0, 0, -0.005]), axis=1) - 0.095 * H for a in m["arms"].values()]
         f = np.minimum(f, np.minimum.reduce(armhole))
@@ -428,8 +429,61 @@ def _hem_distance(bm, max_d=0.05, seeds=None):
     return dist
 
 
+MASK_GROUP = "BH_covered"
+
+
+class _NoMask:
+    """Body masks (hidden-under-clothes) must be gone while measuring, fitting and simulating.
+    Toggling show_viewport is not enough: cloth collision still read the masked mesh, so the mask
+    is removed and re-created on exit."""
+    def __init__(self, obj):
+        self.obj = obj
+
+    def __enter__(self):
+        md = self.obj.modifiers.get("BH_CoveredMask")
+        self.had = md is not None
+        if md is not None:
+            self.obj.modifiers.remove(md)
+        bpy.context.view_layer.update()
+
+    def __exit__(self, *a):
+        if self.had and self.obj.modifiers.get("BH_CoveredMask") is None:
+            md = self.obj.modifiers.new("BH_CoveredMask", "MASK")
+            md.vertex_group = MASK_GROUP
+            md.invert_vertex_group = True
+        bpy.context.view_layer.update()
+
+
+def _mask_covered(body_obj, covered_idx):
+    """Production practice: body polygons fully under opaque clothing are hidden (no poke-through,
+    no wasted shading). Accumulates over garments; a Mask modifier (inverted) does the hiding."""
+    if len(covered_idx) == 0:
+        return 0
+    vg = body_obj.vertex_groups.get(MASK_GROUP) or body_obj.vertex_groups.new(name=MASK_GROUP)
+    vg.add([int(i) for i in covered_idx], 1.0, "ADD")
+    md = body_obj.modifiers.get("BH_CoveredMask")
+    if md is None:
+        md = body_obj.modifiers.new("BH_CoveredMask", "MASK")
+        md.vertex_group = MASK_GROUP
+        md.invert_vertex_group = True
+    return len(covered_idx)
+
+
 @command(mutates=True)
 def garment(body, kind, name=None, fit=None, thickness=None, fabric=None, color=None, path=None, params=None,
+            sim_frames=40, subdivide=1, mask_body=True):
+    """Build a garment on `body` (see _garment). The body under opaque fabric is hidden with a Mask
+    modifier (`mask_body`), as production characters do."""
+    body_obj = _obj(body)
+    with _NoMask(body_obj):
+        res = _garment(body, kind, name, fit, thickness, fabric, color, path, params, sim_frames, subdivide)
+    if mask_body and res.get("_covered") is not None and (fabric or KIND_DEFAULTS.get(kind, {}).get("fabric")) not in ("sheer", "lace"):
+        res["masked_body_verts"] = _mask_covered(body_obj, res["_covered"])
+    res.pop("_covered", None)
+    return res
+
+
+def _garment(body, kind, name=None, fit=None, thickness=None, fabric=None, color=None, path=None, params=None,
             sim_frames=40, subdivide=1):
     """Build a garment on `body`. kind: tshirt, tee_fitted, longsleeve, tank, leggings, tights, jeans_skinny,
     pants_fitted, shorts, swimsuit, briefs, bikini_top, bikini_bottom, sports_bra, bra, socks, bodysuit.
@@ -456,6 +510,7 @@ def garment(body, kind, name=None, fit=None, thickness=None, fabric=None, color=
     bm.normal_update()
     Nn = np.array([v.normal[:] for v in bm.verts])
     f = garment_field(kind, P, Nn, m, p)
+    covered = np.nonzero(f > p.get("mask_margin", 0.015))[0]
     # nudge near-zero samples off the isoline so the cut never creates sliver edges (t ~ 0 or 1),
     # then weld anything that still collapsed: slivers explode under Solidify/Subsurf
     f = np.where(np.abs(f) < 4e-4, np.where(f < 0, -4e-4, 4e-4), f)
@@ -499,9 +554,16 @@ def garment(body, kind, name=None, fit=None, thickness=None, fabric=None, color=
     # fabric bridges concavities (between breasts, navel, small of the back, crotch): anything
     # looser than compression is relaxed (Laplacian) while being kept outside the body + ease
     bridge = {"compression": 0, "fitted": 8, "regular": 90, "relaxed": 130, "oversized": 170}.get(fit, 20)
+    # tops worn over the bust (bras, swimwear, bodysuits) are moulded/compressive: they smooth the
+    # bust into one form and never show anatomy through the fabric; compression bottoms bridge the crotch
+    if kind in ("sports_bra", "bra", "bikini_top", "swimsuit", "bodysuit", "tank", "tee_fitted", "longsleeve"):
+        bridge = max(bridge, 45)
+    elif fit == "compression":
+        bridge = max(bridge, 10)
     bridge = int(p.get("bridge_iters", bridge))
     if bridge:
-        _bridge_concavities(bm, body_obj, off, bridge, extra)
+        moulded = kind in ("sports_bra", "bra", "bikini_top", "swimsuit", "bodysuit")
+        _bridge_concavities(bm, body_obj, off, bridge, extra, smooth_body=dict(m, _field=f) if moulded else None)
     # relax the hem loop along itself (Laplacian on boundary neighbours only), re-project onto the
     # offset surface so the hem stays on the body: removes stair-steps without shrinking the opening
     bvh0 = BVHTree.FromBMesh(bm)
@@ -516,6 +578,14 @@ def garment(body, kind, name=None, fit=None, thickness=None, fabric=None, color=
             loc, _, _, _ = bvh0.find_nearest(co)
             v.co = loc if loc is not None else co
     hd = _hem_distance(bm)
+    # body mask by *surface* distance from the hem (the field isn't metric on sloped areas like the
+    # trapezius): hide a body vertex only if the garment over it is >= 2 cm from any hem
+    from scipy.spatial import cKDTree
+    _GV = np.array([v.co[:] for v in bm.verts])
+    _GH = np.array([hd[v] for v in bm.verts])
+    if len(covered):
+        _d, _j = cKDTree(_GV).query(P[covered])
+        covered = covered[(_GH[_j] >= 0.02) & (_d < 0.03)]
     loops = _boundary_loops(bm)
     top_loop = max(loops, key=lambda lp: sum(v.co.z for v in lp) / len(lp)) if loops else []
     wd = _hem_distance(bm, max_d=0.08, seeds=top_loop)
@@ -534,6 +604,7 @@ def garment(body, kind, name=None, fit=None, thickness=None, fabric=None, color=
     bm.free()
     ob = bpy.data.objects.new(name, me)
     bpy.context.scene.collection.objects.link(ob)
+    ob["bh_garment"] = body_obj.name          # layering: later garments collide with this one
     me.shade_smooth()
     info = {}
     if path == "drape":
@@ -569,15 +640,40 @@ def garment(body, kind, name=None, fit=None, thickness=None, fabric=None, color=
     mat = fabrics.make_fabric(f"{name}_{fabric}", fabric, color, features=feats)
     me.materials.append(mat)
     return {"object": ob.name, "kind": kind, "path": path, "fabric": fabric, "verts": len(me.vertices),
-            "hem_vertices": int(sum(1 for v in me.vertices if False)), **info}
+            "_covered": covered, **info}
 
 
-def _bridge_concavities(bm, body_obj, ease, iters, extra=None):
+def _bridge_concavities(bm, body_obj, ease, iters, extra=None, smooth_body=None):
     dg = bpy.context.evaluated_depsgraph_get()
     be = body_obj.evaluated_get(dg)
     bb = bmesh.new()
     bb.from_mesh(be.to_mesh())
     bb.transform(be.matrix_world)
+    if smooth_body:
+        # moulded garments rest on a smoothed bust (no nipples read through): Gaussian position
+        # average (sigma 1.4 cm) over the front chest only, so straps/shoulders keep the true surface.
+        # The body underneath is masked, so the smoothed proxy can sit inside the real skin.
+        from scipy.spatial import cKDTree
+        bb.verts.ensure_lookup_table()
+        B = np.array([v.co[:] for v in bb.verts])
+        m_ = smooth_body
+        zone = ((B[:, 2] > m_["underbust"] - 0.03) & (B[:, 2] < m_["armpit"] + 0.045)
+                & (np.abs(B[:, 0] - m_["cx"]) < 0.13))
+        idx = np.nonzero(zone)[0]
+        tree = cKDTree(B)
+        for i in idx:
+            nb = tree.query_ball_point(B[i], 0.035)
+            d = np.linalg.norm(B[nb] - B[i], axis=1)
+            w = np.exp(-0.5 * (d / 0.014) ** 2)
+            p = (B[nb] * w[:, None]).sum(0) / w.sum()
+            # fade out toward the zone border so the proxy stays continuous
+            fz = min((B[i, 2] - (m_["underbust"] - 0.03)) / 0.03, (m_["armpit"] + 0.045 - B[i, 2]) / 0.03,
+                     (0.13 - abs(B[i, 0] - m_["cx"])) / 0.03, 1.0)
+            # never sink the proxy where the skin stays visible: fade out 2.5-4.5 cm inside the hems
+            ff = m_.get("_field")
+            if ff is not None:
+                fz = min(fz, (ff[i] - 0.025) / 0.02)
+            bb.verts[i].co = Vector(B[i] + (p - B[i]) * max(fz, 0.0))
     bvh = BVHTree.FromBMesh(bb)
     bm.verts.ensure_lookup_table()
     bm.verts.index_update()
@@ -667,6 +763,10 @@ def _drape(ob, body, m, kind, fabric, p, frames):
     body.collision.thickness_outer = 0.004
     body.collision.thickness_inner = 0.004
     body.collision.cloth_friction = 5.0
+    # layering: garments already on this body are colliders too (a tee drapes *over* the jeans)
+    layers = [o for o in bpy.context.scene.objects
+              if o is not ob and o.get("bh_garment") == body.name and o.type == "MESH"]
+    # (lower layers as cloth colliders snag the drape at their rims; they are resolved after the sim)
     cl = ob.modifiers.new("Cloth", "CLOTH")
     s = cl.settings
     props = fabrics.FABRICS.get(fabric, {}).get("cloth", {})
@@ -680,7 +780,7 @@ def _drape(ob, body, m, kind, fabric, p, frames):
     s.air_damping = 1.0
     s.vertex_group_mass = "pin"
     # fabric excess: a negative shrink grows the rest lengths, the surplus buckles into folds
-    s.shrink_min = p.get("shrink", {"regular": -0.03, "relaxed": -0.05, "oversized": -0.07}.get(p.get("_fit"), -0.02))
+    s.shrink_min = p.get("shrink", {"regular": -0.02, "relaxed": -0.04, "oversized": -0.06}.get(p.get("_fit"), -0.015))
     cs = cl.collision_settings
     cs.distance_min = 0.003
     cs.use_self_collision = p.get("self_collision", False)
@@ -693,12 +793,45 @@ def _drape(ob, body, m, kind, fabric, p, frames):
         bpy.ops.object.modifier_apply(modifier=cl.name)
     sc.frame_set(1)
     body.modifiers.remove(col)
-    return {"simulated_frames": frames, "pinned": int(pin.sum())}
+    # layering: push the draped garment out of every lower layer (base mesh normals face outward;
+    # clearance = that layer's thickness + 2.5 mm)
+    pushed = 0
+    for o in layers:
+        lb = bmesh.new()
+        lb.from_mesh(o.data)
+        lb.transform(o.matrix_world)
+        lb.normal_update()
+        lbvh = BVHTree.FromBMesh(lb)
+        sol = o.modifiers.get("Thickness")
+        clear = (sol.thickness if sol else 0.001) + 0.0025
+        for v in me.vertices:
+            p = ob.matrix_world @ v.co
+            loc, nrm, _, dist = lbvh.find_nearest(p, 0.03)
+            if loc is None:
+                continue
+            if (p - loc).dot(nrm) < clear:
+                v.co = ob.matrix_world.inverted() @ (loc + nrm * clear)
+                pushed += 1
+        lb.free()
+    if pushed:
+        # relax the pushed band so it doesn't show a step
+        bmr = bmesh.new()
+        bmr.from_mesh(me)
+        bmesh.ops.smooth_vert(bmr, verts=[v for v in bmr.verts if not v.is_boundary], factor=0.3,
+                              use_axis_x=True, use_axis_y=True, use_axis_z=True)
+        bmr.to_mesh(me)
+        bmr.free()
+    return {"simulated_frames": frames, "pinned": int(pin.sum()), "layer_pushed": pushed}
 
 
 # ---------------------------------------------------------------- checks
 @command()
 def garment_check(garment, body):
+    with _NoMask(_obj(body)):
+        return _garment_check(garment, body)
+
+
+def _garment_check(garment, body):
     g = _obj(garment)
     b = _obj(body)
     G = _world_verts(g)
@@ -710,14 +843,24 @@ def garment_check(garment, body):
     bme.transform(be.matrix_world)
     bvh = BVHTree.FromBMesh(bme)
     idx = np.random.default_rng(0).choice(len(G), size=min(15000, len(G)), replace=False)
-    inside, gap = 0, []
+    # body regions hidden under clothes (mask group) can't show poke-through: don't count them
+    hidden = set()
+    vg = b.vertex_groups.get(MASK_GROUP)
+    if vg is not None:
+        gi = vg.index
+        hidden = {v.index for v in b.data.vertices if any(g.group == gi for g in v.groups)}
+    bme.faces.ensure_lookup_table()
+    inside, gap, counted = 0, [], 0
     for i in idx:
-        loc, nrm, _, dist = bvh.find_nearest(Vector(G[i]))
+        loc, nrm, fi, dist = bvh.find_nearest(Vector(G[i]))
         if loc is None:
             continue
         sd = (Vector(G[i]) - loc).dot(nrm)
-        inside += sd < -0.0005
         gap.append(sd)
+        if hidden and fi is not None and all(v.index in hidden for v in bme.faces[fi].verts):
+            continue
+        counted += 1
+        inside += sd < -0.0005
     gm = g.data
     bmg = bmesh.new()
     bmg.from_mesh(gm)
@@ -730,7 +873,7 @@ def garment_check(garment, body):
                 a = (e.other_vert(v).co - v.co).normalized()
                 c = (others[0].other_vert(v).co - v.co).normalized()
                 turns.append(180 - math.degrees(a.angle(c)))
-    res = {"penetration_pct": round(inside / max(len(idx), 1) * 100, 2),
+    res = {"penetration_pct": round(inside / max(counted, 1) * 100, 2),
            "gap_mm": {"median": round(float(np.median(gap)) * 1000, 2), "p90": round(float(np.percentile(gap, 90)) * 1000, 2)},
            "hem_turn_deg": {"median": round(float(np.median(turns)), 1) if turns else 0, "p95": round(float(np.percentile(turns, 95)), 1) if turns else 0},
            "has_thickness": any(md.type == "SOLIDIFY" for md in g.modifiers)}

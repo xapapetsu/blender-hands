@@ -158,6 +158,13 @@ Each lesson below came from a FRONT / BACK / SIDE / QUARTER render that failed, 
 | No collar | the neckline was a bare cut | sewn-on **rib neckband**: the 18 mm strip next to the neck loop, duplicated 1.2 mm proud in rib knit |
 | Laces left behind at the heel on the back view, camera framed 3 m of empty space | Bezier points given AUTO handles stay at the origin until an update; present_views only rotated meshes | lace splines are POLY; presentation rotates every renderable object type |
 
+| Nipples/anatomy read through a sports bra and swimsuit | the shell followed the skin exactly; push-out to the real skin re-creates every bump | **moulded garments** (bras, bikini tops, swimsuits, bodysuits) fit a *Gaussian-smoothed bust proxy* (σ 1.4 cm, chest zone only) and the body underneath is **masked** |
+| Skin poking through clothes, wasted shading under garments | the body is always rendered | production **body masking**: body vertices whose covering garment point is ≥ 2 cm (surface distance) from any hem go to vertex group `BH_covered`; an inverted Mask modifier hides them; shoes mask the feet. `garment_check` doesn't count penetration into hidden skin |
+| Black holes at the shoulder after masking | the garment field isn't metric on slopes (trapezius) | mask by the garment's own hem distance (Dijkstra), not by the field value |
+| Tee sank into the torso on the second garment | the first garment's Mask hid the collider; toggling `show_viewport` did not stop cloth/BVH from reading the masked mesh | the mask is **removed** during measuring/fitting/simulating and re-created afterwards |
+| Toes read through sneakers | a body-offset upper keeps toe bumps; Laplacian bridging can't remove convex bumps | forefoot snapped onto the **convex hull** of the forefoot (blend 50→65 % of foot length), then relaxed |
+| Black hair rendered pink under the studio lights | Principled Hair COLOR mode on near-black colours tints the TRT lobe | MELANIN parametrisation (0.96, redness 0.12); dyed strands = bleached melanin 0.78 + crimson tint, only on ~60 % of masked clumps |
+
 ### Shoe generator (`shoes`)
 Built as last → sole unit → upper → laces:
 - **Last:** the body's foot region, cut along a collar line that rises over the instep, offset 4 mm, subdivided, concavities bridged 60× (toes become a toe box), toe extended 8 mm.

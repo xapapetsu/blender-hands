@@ -178,6 +178,38 @@ def _upper(body_obj, P, m, fr, st, name, s):
     for v in bm.verts:
         v.co += v.normal * 0.004
     clothing._bridge_concavities(bm, body_obj, 0.005, 160)    # toes vanish into one toe box
+    # toe box: individual toes must not read through. Snap the forefoot onto the convex hull of the
+    # forefoot (bridges every gap between toes), blended in from 50 % to 65 % of the foot length,
+    # then relax so hull facets don't show.
+    from scipy.spatial import ConvexHull
+    co = np.array([v.co[:] for v in bm.verts])
+    uu = _u(co[:, :2], fr)
+    hh = co[:, 2] - fr["floor"]
+    sel = (uu > 0.45) & (hh > 0.003)
+    if sel.sum() > 50:
+        pts = co[sel]
+        hull = ConvexHull(pts)
+        hb = bmesh.new()
+        hv = [hb.verts.new(p) for p in pts]
+        for simp in hull.simplices:
+            try:
+                hb.faces.new([hv[i] for i in simp])
+            except ValueError:
+                pass
+        hbvh = BVHTree.FromBMesh(hb)
+        k = np.clip((uu - 0.5) / 0.15, 0, 1)
+        k = k * k * (3 - 2 * k)
+        for i, v in enumerate(bm.verts):
+            if k[i] <= 0 or hh[i] < 0.003:
+                continue
+            loc, _, _, _ = hbvh.find_nearest(v.co)
+            if loc is not None:
+                v.co = v.co.lerp(loc, float(k[i]))
+        hb.free()
+        fore = [v for i, v in enumerate(bm.verts) if k[i] > 0 and not v.is_boundary]
+        for _ in range(6):
+            bmesh.ops.smooth_vert(bm, verts=fore, factor=0.5, use_axis_x=True, use_axis_y=True, use_axis_z=True)
+    bm.normal_update()
     # toe box: extend the front ~8 mm beyond the toes and round it
     for v in bm.verts:
         uu = float(_u(np.array([v.co.x, v.co.y]), fr))
@@ -261,7 +293,18 @@ def _laces(upper, fr, st, s, name):
 
 
 @command(mutates=True)
-def shoes(body, style="sneaker", color=None, sole_color=None, name="Shoe"):
+def shoes(body, style="sneaker", color=None, sole_color=None, name="Shoe", mask_body=True):
+    """Generate a pair of shoes fitted to the body's feet (see _shoes); the feet inside are masked."""
+    body_obj = _obj(body)
+    with clothing._NoMask(body_obj):
+        res = _shoes(body, style, color, sole_color, name)
+    cov = res.pop("_covered", [])
+    if mask_body and style != "slide":
+        res["masked_body_verts"] = clothing._mask_covered(body_obj, cov)
+    return res
+
+
+def _shoes(body, style="sneaker", color=None, sole_color=None, name="Shoe"):
     """Generate a pair of shoes fitted to the body's feet. style: sneaker | runner | boot | flat | slide.
     Built as: upper (foot-derived last, bridged toe box, thickness) + midsole (heel-to-toe drop, toe spring)
     + outsole (tread) + laces. The foot sole hides inside the midsole."""
@@ -275,15 +318,18 @@ def shoes(body, style="sneaker", color=None, sole_color=None, name="Shoe"):
     m = clothing.measure_body(P)
     s = m["height"] / 1.65
     made = []
+    covered = []
     upper_mat = fabrics.make_fabric(f"{name}_upper", st["upper"], st["upper_color"])
     mid_mat = fabrics.make_fabric(f"{name}_midsole", "rubber", st["mid_color"])
     out_mat = _tread_material(f"{name}_outsole", st["out_color"])
     for side, tag in ((1, "L"), (-1, "R")):
         fr = _foot_frame(P, m, side)
+        zf = P[:, 2] - fr["floor"]
+        covered += list(np.nonzero(fr["sel"] & (zf < st["collar"] * s * 0.75))[0])
         up = _upper(body_obj, P, m, fr, st, f"{name}_{tag}_upper", s)
         up.data.materials.append(upper_mat)
         foot2d = P[fr["sel"] & (P[:, 2] < fr["floor"] + 0.03)][:, :2]
-        ring = _outline(foot2d, grow=0.006 if style != "flat" else 0.003)
+        ring = _outline(foot2d, grow=0.002 if style != "flat" else 0.0)
         # toe extension to match the toe box
         uu = _u(ring, fr)
         k = np.clip((uu - 0.72) / 0.28, 0, 1) ** 1.5
@@ -304,4 +350,4 @@ def shoes(body, style="sneaker", color=None, sole_color=None, name="Shoe"):
         lc = _laces(up, fr, st, s, f"{name}_{tag}_laces")
         if lc:
             made.append(lc.name)
-    return {"objects": made, "style": style}
+    return {"objects": made, "style": style, "_covered": covered}
