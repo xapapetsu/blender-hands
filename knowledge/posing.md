@@ -64,6 +64,15 @@ crouch heels down with 15 deg trunk lean, arm raise 24 deg above horizontal, rea
 Joint placement: every joint within 2-6 mm of its limb section centre (torso joints within 50 mm of
 a 100 mm section); the 18-28 mm L/R differences are the body's own asymmetric stance.
 
+## Requirement: no simulation failures (user direction)
+
+Poses are NOT clamped to what a garment "would allow". Stiff garments (a fitted, zipped leather
+jacket) must still simulate cleanly through the full pose: no crumpled or torn-looking cloth, no
+inner layers showing through, no sleeves left behind. Real-world binding (the jacket riding up, the
+sleeve pulling back from the wrist) is acceptable as visible behaviour only when the cloth itself
+stays clean and believable. A garment that cannot follow the motion is a simulation failure to fix,
+not a reason to limit the pose.
+
 ## Re-attribution of the earlier clothing "failures" (after the rig audit)
 
 The first pose review graded 8 garment tests (1 promising, 3 partial/incomplete, 4 fail). Re-run on

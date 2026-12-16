@@ -653,6 +653,13 @@ def pose_test(body="Head", pose="walk", frames_in=30, settle=25, quality=8):
     sc = bpy.context.scene
     sc.frame_start, sc.frame_end = 1, 1 + frames_in + settle
     info = {}
+    def _rank0(o):
+        Mo = np.array(o.matrix_world)
+        top = (np.array([v.co[:] for v in o.data.vertices]) @ Mo[:3, :3].T + Mo[:3, 3])[:, 2].max()
+        if top < m["waist"] + 0.06:
+            return 0
+        return 2 if any(k in o.name.lower() for k in ("jacket", "coat")) else 1
+    ranks_pre = {o.name: _rank0(o) for o in garments}
     for ob in garments:
         Mw = np.array(ob.matrix_world)
         X = np.array([v.co[:] for v in ob.data.vertices]) @ Mw[:3, :3].T + Mw[:3, 3]
@@ -699,6 +706,17 @@ def pose_test(body="Head", pose="walk", frames_in=30, settle=25, quality=8):
             except Exception:
                 mech = PT.MECH["jersey"]
         gsm, ten, comp, shear, bend, fric, damp, thick, kind = mech
+        # start every outer layer OUTSIDE the cloth-on-cloth collision shell (margins 1.5 + 1.8 mm):
+        # the as-built clearance is ~2-3 mm, so on frame 1 the solver either shoved the hem off the
+        # jeans (crumpled ridges) or let it sink through (jeans showing through the tee hem)
+        below = [g for g in garments if ranks_pre.get(g.name, 0) < ranks_pre.get(ob.name, 0)] + tight_g
+        below += [p_ for p_ in parts + shell_parts if p_.parent in below]
+        if below and ranks_pre.get(ob.name, 0) > 0:
+            try:
+                info.setdefault("_prelift", {})[ob.name] = CL._resolve_layers(ob, body_obj, clear=0.0042, span=1.5,
+                                                                              only=below)
+            except Exception as e:                       # noqa: BLE001 - report, never block the pose
+                info.setdefault("_prelift", {})[ob.name] = f"skipped: {e}"
         cl = ob.modifiers.new("BH_PoseCloth", "CLOTH")
         ob.modifiers.move(ob.modifiers.find("BH_PoseCloth"), 1)
         s = cl.settings
@@ -713,16 +731,27 @@ def pose_test(body="Head", pose="walk", frames_in=30, settle=25, quality=8):
         s.vertex_group_mass = "bh_pin"
         s.pin_stiffness = 1.0
         cl.collision_settings.use_collision = True
-        cl.collision_settings.distance_min = 0.003
+        # garment-on-garment margins must fit inside the as-built layer clearance (~2-3 mm after
+        # _resolve_layers). With 3 mm here + 3 mm on the inner collider the solver shoved the tee
+        # hem off the jeans on frame 1 and it crumpled into ridges (hem close-up, walk).
+        cl.collision_settings.distance_min = 0.0018
         cl.collision_settings.collision_quality = 3
         cl.collision_settings.use_self_collision = False
         cl.point_cache.frame_start, cl.point_cache.frame_end = 1, 1 + frames_in + settle
         info[ob.name] = {"fabric": fab, "bend": round(s.bending_stiffness, 1), "quality": s.quality}
+    def _collider_on_midsurface(o2, margin=0.0015, friction=1.5):
+        """Collision on the MID-surface (before Solidify) + half the cloth thickness as margin.
+        After Solidify the outer cloth saw both faces of the denim and, landing between them, was
+        pushed INWARD through the jeans (25 % poke-through at the waist in a walk)."""
+        sol_ = [md for md in o2.modifiers if md.type == "SOLIDIFY"]
+        half = abs(sol_[0].thickness) * 0.5 if sol_ else 0.0
+        c2 = o2.modifiers.get("BH_PoseCollide") or o2.modifiers.new("BH_PoseCollide", "COLLISION")
+        idx_sol = o2.modifiers.find(sol_[0].name) if sol_ else len(o2.modifiers) - 1
+        o2.modifiers.move(o2.modifiers.find("BH_PoseCollide"), max(0, idx_sol))
+        o2.collision.thickness_outer = half + margin
+        o2.collision.cloth_friction = friction
     for o2 in tight_g + [p_ for p_ in shell_parts if p_.parent in tight_g and any(md.type == "SOLIDIFY" for md in p_.modifiers)]:
-        if not o2.modifiers.get("BH_PoseCollide"):
-            c2 = o2.modifiers.new("BH_PoseCollide", "COLLISION")
-            o2.collision.thickness_outer = 0.003
-            o2.collision.cloth_friction = 1.5
+        _collider_on_midsurface(o2)
     for ob in rigid:
         if ob.data.users > 1:            # L/R soles share one mesh: weights would overwrite each other
             ob.data = ob.data.copy()
@@ -765,7 +794,8 @@ def pose_test(body="Head", pose="walk", frames_in=30, settle=25, quality=8):
     for o2 in [g for g in garments if ranks[g.name] < max(ranks.values(), default=0)]:
         c2 = o2.modifiers.new("BH_PoseCollide", "COLLISION")
         o2.modifiers.move(o2.modifiers.find("BH_PoseCollide"), o2.modifiers.find("BH_PoseCloth") + 1)
-        o2.collision.thickness_outer = 0.002
+        sol_ = [md for md in o2.modifiers if md.type == "SOLIDIFY"]
+        o2.collision.thickness_outer = (abs(sol_[0].thickness) * 0.5 if sol_ else 0.0) + 0.0015
         o2.collision.cloth_friction = 1.5     # cloth slides over cloth (5 bunched the tee on the waistband)
     # sewn-on parts follow the cloth surface
     for pt in parts:
@@ -774,8 +804,8 @@ def pose_test(body="Head", pose="walk", frames_in=30, settle=25, quality=8):
         pt.modifiers.move(pt.modifiers.find("BH_Follow"), 0)
         if ranks.get(pt.parent.name, 9) < max(ranks.values(), default=0) and any(
                 md.type == "SOLIDIFY" for md in pt.modifiers):
-            pt.modifiers.new("BH_PoseCollide", "COLLISION")
-            pt.collision.thickness_outer = 0.003
+            _collider_on_midsurface(pt)
+            pt.collision.thickness_outer = pt.collision.thickness_outer
             pt.collision.cloth_friction = 1.0     # default 5 let a tee hem catch on the jeans band
     for f in range(1, sc.frame_end + 1):
         sc.frame_set(f)
@@ -795,6 +825,11 @@ def pose_test(body="Head", pose="walk", frames_in=30, settle=25, quality=8):
         o.matrix_world = D @ o.matrix_world
     import os as _os
     if _os.environ.get("BH_POSE_DEBUG"):
+        for g in garments:
+            c_ = g.modifiers.get("BH_PoseCloth")
+            if c_:
+                col_ = c_.collision_settings.collection
+                print("DBGCOL", g.name, col_.name if col_ else None, [(o.name, [md.type for md in o.modifiers]) for o in (col_.objects if col_ else [])], flush=True)
         dg_ = bpy.context.evaluated_depsgraph_get()
         for o_ in [body_obj] + [o for o in rigid if "upper" in o.name or "sole" in o.name]:
             e_ = o_.evaluated_get(dg_)
@@ -830,7 +865,8 @@ def pose_test(body="Head", pose="walk", frames_in=30, settle=25, quality=8):
         if ranks.get(ob.name, 0) > 0:
             inner = [g for g in garments if ranks.get(g.name, 0) < ranks[ob.name]] + tight_g
             inner += [p_ for p_ in parts + shell_parts if p_.parent in inner]
-            culled += CL._mask_covered_layers(ob, body_obj, only=inner)
+            # wide visible band: a moving hem uncovered the edge of the culled region (black gaps)
+            culled += CL._mask_covered_layers(ob, body_obj, only=inner, keep=0.015, edge_keep=0.06)
     # small hardware (rivets, buttons) of inner layers does not collide (it snagged hems), so where an
     # outer garment now covers it, hide it -- rivets showed through a raised tee (pose test)
     from mathutils.bvhtree import BVHTree as _BV

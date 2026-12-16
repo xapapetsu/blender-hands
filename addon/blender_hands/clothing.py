@@ -970,7 +970,7 @@ def _lower_layers(ob, body_obj):
             and o.parent is not ob]
 
 
-def _mask_covered_layers(ob, body_obj, reach=0.06, keep=0.015, only=None):
+def _mask_covered_layers(ob, body_obj, reach=0.06, keep=0.015, only=None, edge_keep=0.0):
     """Production layer culling (as for the body under clothes): faces of worn garments that the
     new outer garment fully covers are hidden with a Mask modifier (vertex group 'bh_covered'),
     so thin inner layers can never flicker through the outer one. A band `keep` wide is kept
@@ -987,6 +987,19 @@ def _mask_covered_layers(ob, body_obj, reach=0.06, keep=0.015, only=None):
     obvh = BVHTree.FromBMesh(bm)
     bm.free()
     body = CN.Surface(body_obj)
+    # never cull inner faces near the OUTER garment's open edges (hem, cuffs, neckline): a moving hem
+    # uncovers them (black gaps under a tee hem in a walk)
+    etree = None
+    if edge_keep > 0:
+        from scipy.spatial import cKDTree as _K
+        cnt = {}
+        for poly in ob.data.polygons:
+            for ek in poly.edge_keys:
+                cnt[ek] = cnt.get(ek, 0) + 1
+        Mo = ob.matrix_world
+        E = [((Mo @ ob.data.vertices[a].co) + (Mo @ ob.data.vertices[b].co))[:] for (a, b), c in cnt.items() if c == 1]
+        if E:
+            etree = _K(np.array(E) * 0.5)
     total = 0
     for o in (only if only is not None else _lower_layers(ob, body_obj)):
         me = o.data
@@ -1015,6 +1028,8 @@ def _mask_covered_layers(ob, body_obj, reach=0.06, keep=0.015, only=None):
                     hit = q if (a < 0.003 and (dv - nq * a).length < 0.004) else None
                     poke[i] = hit is not None and a > 0
             cov[i] = hit is not None
+        if etree is not None:
+            cov &= etree.query(X)[0] > edge_keep
         if not cov.any():
             continue
         # erode: keep a band visible near every uncovered vertex (outer-garment edges)
@@ -1034,13 +1049,14 @@ def _mask_covered_layers(ob, body_obj, reach=0.06, keep=0.015, only=None):
     return total
 
 
-def _resolve_layers(ob, body_obj, clear=0.0022, span=1.0):
+def _resolve_layers(ob, body_obj, clear=0.0022, span=1.0, only=None):
     """Layering: the new garment (incl. its folds) must clear every garment already on this body and
-    their sewn-on parts (waistbands, belt loops, buttons) -- evaluated, i.e. with thickness."""
+    their sewn-on parts (waistbands, belt loops, buttons) -- evaluated, i.e. with thickness.
+    only: restrict to these lower objects (pose tests: never lift a shirt over the jacket on it)."""
     dg = bpy.context.evaluated_depsgraph_get()
     lower = [o for o in bpy.context.scene.objects if o is not ob and o.type == "MESH"
              and (o.get("bh_garment") == body_obj.name or (o.parent and o.parent.get("bh_garment") == body_obj.name))
-             and o.parent is not ob]
+             and o.parent is not ob] if only is None else list(only)
     if not lower:
         return 0
     bb = bmesh.new()
