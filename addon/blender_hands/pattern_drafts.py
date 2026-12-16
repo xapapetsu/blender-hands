@@ -375,7 +375,8 @@ def _collar_finish(ob, k, color, name):
 
 
 # ------------------------------------------------------------------ woven shirt (7E)
-def draft_shirt_collar(front, back, s, stand_h=0.03, leaf_h=0.046):
+def draft_shirt_collar(front, back, s, stand_h=0.028, leaf_h=0.046, point_ext=0.026, point_drop=0.012,
+                       stand_curve=0.03):
     """Two-piece shirt collar: a stand sewn to the (split) neckline, centre front to centre front,
     and a leaf (fall) sewn to the top of the stand and folded down over it."""
     from .patterns import Panel
@@ -384,10 +385,22 @@ def draft_shirt_collar(front, back, s, stand_h=0.03, leaf_h=0.046):
     Lc = fl + bl + br + fr
     h1, h2 = stand_h * s, leaf_h * s
     xs = np.cumsum([0, fl, bl, br, fr])
-    seg = lambda a, b: np.array([[a, 0.0], [b, 0.0]])
-    stand = Panel("stand", [("sF_L", seg(xs[0], xs[1])), ("sB_L", seg(xs[1], xs[2])), ("sB_R", seg(xs[2], xs[3])),
-                            ("sF_R", seg(xs[3], xs[4])), ("endB", np.array([[Lc, 0.0], [Lc, h1]])),
-                            ("stand_top", np.array([[Lc, h1], [0.0, h1]])), ("endA", np.array([[0.0, h1], [0.0, 0.0]]))])
+    # curved stand: the top edge is shorter than the neckline edge (the neck narrows upward), so the
+    # stand stands up against the neck. A rectangular stand opened into a cone and the whole collar
+    # sat 2 cm off the neck like a cowl (outfit 7). Stand = annular sector, centre above the panel.
+    Lt = Lc - stand_curve * s
+    Rs = h1 * Lc / (Lc - Lt)
+    c_s = np.array([Lc / 2, Rs])
+
+    def sarc(t0, t1, r, n=12):
+        a_ = (np.linspace(t0, t1, n) - Lc / 2) / Rs
+        return np.c_[c_s[0] + r * np.sin(a_), c_s[1] - r * np.cos(a_)]
+    rt = Rs - h1
+    stand = Panel("stand", [("sF_L", sarc(xs[0], xs[1], Rs)), ("sB_L", sarc(xs[1], xs[2], Rs)),
+                            ("sB_R", sarc(xs[2], xs[3], Rs)), ("sF_R", sarc(xs[3], xs[4], Rs)),
+                            ("endB", np.array([sarc(Lc, Lc, Rs, 1)[0], sarc(Lc, Lc, rt, 1)[0]])),
+                            ("stand_top", sarc(Lc, 0.0, rt, 40)),
+                            ("endA", np.array([sarc(0.0, 0.0, rt, 1)[0], sarc(0.0, 0.0, Rs, 1)[0]]))])
     # leaf: bottom sewn to the stand top; outer edge spread 8 % so it rolls over the stand; points
     # folded down, the leaf's outer edge lies on a circle ~ (h2 - h1) larger in radius than the stand
     # top: it needs ~2pi*(h2-h1)*k more length or it stands out like a funnel (F018). Real collars get
@@ -397,23 +410,31 @@ def draft_shirt_collar(front, back, s, stand_h=0.03, leaf_h=0.046):
     # annular sector: inner arc = stand length, outer arc = +spread; the ends are radial lines, so the
     # points hang straight instead of fanning out (a straight trapezoid ruffled at the points, F018)
     theta = spread / h2
-    R = Lc / theta
+    R = Lt / theta                                  # leaf neck edge = the (shorter) stand top
     a0 = math.pi / 2 + theta / 2
     arc = lambda r, n=40: np.c_[R + 0 * np.arange(n), np.zeros(n)]
     angs = np.linspace(a0, a0 - theta, 41)
-    cx_, cy_ = Lc / 2, -R
+    cx_, cy_ = Lt / 2, -R
     inner = np.c_[cx_ + R * np.cos(angs), cy_ + R * np.sin(angs)]
     outer = np.c_[cx_ + (R + h2) * np.cos(angs[::-1]), cy_ + (R + h2) * np.sin(angs[::-1])]
-    # point extensions: stretch the outer ends sideways a little along the arc tangent
-    outer[0, 0] += ext
-    outer[-1, 0] -= ext
+    # collar POINTS: the outer edge sweeps out beyond the stand ends toward each point (tangent +
+    # a little longer radially), ramped over the last third of the arc. 8 mm ends read as a rounded
+    # roll / funnel at full-body scale (outfit 7); a shirt collar point projects ~2.5-3 cm.
+    pt_x, pt_r = point_ext * s, point_drop * s
+    nO = len(outer)
+    ramp = np.clip(1.0 - np.arange(nO) / (nO * 0.33), 0, 1) ** 1.5      # 1 at outer[0] (end B side)
+    for w_, sign_ in ((ramp, 1.0), (ramp[::-1], -1.0)):
+        a_ = np.arctan2(outer[:, 1] - cy_, outer[:, 0] - cx_)
+        radial = np.c_[np.cos(a_), np.sin(a_)]
+        tang = np.c_[np.sin(a_), -np.cos(a_)] * sign_            # along the arc, away from CB
+        outer += (tang * pt_x + radial * pt_r) * w_[:, None]
     leaf = Panel("leaf", [("attach", inner),
                           ("lend_B", np.array([inner[-1], outer[0]])),
                           ("outer", outer),
                           ("lend_A", np.array([outer[-1], inner[0]]))])
-    stand.meta = {"Lc": Lc, "h": h1}
-    leaf.meta = {"Lc": Lc, "h": h2, "spread": spread + 2 * ext, "R": R, "theta": theta, "a0": a0,
-                 "c": (Lc / 2, -R)}
+    stand.meta = {"Lc": Lc, "h": h1, "Rs": Rs, "c": tuple(c_s)}
+    leaf.meta = {"Lc": Lc, "h": h2, "spread": spread + 2 * point_ext * s, "R": R, "theta": theta, "a0": a0,
+                 "c": (Lt / 2, -R)}
     return stand, leaf
 
 
@@ -448,8 +469,14 @@ def arrange_shirt_collar(B, stand, leaf, front, back):
         return A, rad, d
 
     def fs(V):
-        A, rad, d = at(V[:, 0] / Lc)
-        return A + d * V[:, 1:2] + np.c_[rad * 0.002, np.zeros(len(V))]
+        # sector coordinates -> (position along the neckline, height up the stand)
+        mt = stand.meta
+        rel = V - np.array(mt["c"])
+        a_ = np.arctan2(rel[:, 0], -rel[:, 1])
+        hgt = np.clip(mt["Rs"] - np.linalg.norm(rel, axis=1), 0, None)
+        xf = (a_ * mt["Rs"] + Lc / 2) / Lc
+        A, rad, d = at(xf)
+        return A + d * hgt[:, None] + np.c_[rad * 0.002, np.zeros(len(V))]
 
     def fl(V):
         # sector coordinates: angle -> position along the collar, radius -> distance from the stand
@@ -462,7 +489,7 @@ def arrange_shirt_collar(B, stand, leaf, front, back):
         A, rad, d = at(xf)
         top = A + d * stand.meta["h"] + np.c_[rad * 0.002, np.zeros(len(V))]
         # folded down over the outside of the stand, rolling out onto the shoulders
-        down = -d + np.c_[rad * 0.6, np.zeros(len(V))]
+        down = -d + np.c_[rad * 0.3, np.zeros(len(V))]     # falls close over the stand (0.6 rolled it out)
         down /= np.linalg.norm(down, axis=1, keepdims=True)
         return top + np.c_[rad * 0.0035, np.zeros(len(V))] + down * V[:, 1:2]
     stand.place = fs
@@ -692,7 +719,7 @@ def make_top(kind, B, fit, fabric, color, name, p):
     sewn_collar = (not hood) and (not shirt) and p.get("collar", "sewn") == "sewn" and PT.mech_of(fabric)[8] == "knit"
     if shirt:
         byn = {q.name: q for q in panels}
-        st_p, lf_p = draft_shirt_collar(byn["front"], byn["back"], s_, stand_h=0.036 if jacket else 0.03)
+        st_p, lf_p = draft_shirt_collar(byn["front"], byn["back"], s_, stand_h=0.036 if jacket else 0.028)
         arrange_shirt_collar(B, st_p, lf_p, byn["front"], byn["back"])
         panels += [st_p] if jacket else [st_p, lf_p]
         seams += [("front", "neck_L", "stand", "sF_L"), ("back", "neck_L", "stand", "sB_L"),

@@ -118,8 +118,12 @@ Rule: the product is the *skill*; a one-off render is not evidence. Every fix mu
 - Open: trouser outer-hip bulge (front view, both builds); shirt collar reads as a funnel stand at
   full-body scale (needs pointed leaf + lower stand); leather has no crease lines.
 
+## Session 6 (12-15)
+- F024 trouser hip bulge fixed (outseam thigh taper). F025 collar: curved stand stops the cowl;
+  points still rounded.
+- Outfit 8 chain: /tmp/o8.sh (jeans straight -> shirt -> jacket), outputs work/pt_o8_*.
+
 ## Next
-1. Trouser hip bulge (side-seam curve vs hip), shirt collar points; outfit 8 (jeans + shirt +
-   jacket). 2. 7D shell path, 7C macro/lighting, rig/pose, benchmark regeneration.
+1. Check outfit 8; collar points. 2. 7D shell path, 7C macro/lighting, rig/pose, benchmark regen.
 2. Leather look (grain-driven roughness, crease lines), jacket collar height.
 3. 7D shell-path; 7C macro + lighting; rig/pose; benchmark regeneration.

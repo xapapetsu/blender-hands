@@ -430,5 +430,40 @@
   "validation": "jacket10 studio: darker, highlights broader and duller; still reads smooth (no crease lines) -- geometry, not shader",
   "confidence": "supported (visual A/B)",
   "status": "partial"
+ },
+ {
+  "id": "F024",
+  "symptom": "straight-cut tailored trousers bulge outward at the upper thigh / outer hip (front view)",
+  "categories": [
+   "trousers",
+   "bottoms"
+  ],
+  "root_cause": "outseam held the full hip quarter-width from the hip line down to the crotch line, then ran straight to the knee: hip width carried into the upper thigh (weft-compressed in the strain map)",
+  "repro": "trousers wool_suiting straight",
+  "failed_fixes": [],
+  "fix": "thigh_taper: outseam point at the crotch line moved in by taper*(side_x - knee half-width) (straight 0.3, relaxed 0.2; 0 for shorts), hip curve re-shaped",
+  "prevention": "draft_trousers(taper=...) default by cut",
+  "validation": "trous4 studio: bulge gone front/side/quarter, seams closed",
+  "confidence": "confirmed (A/B)",
+  "status": "validated"
+ },
+ {
+  "id": "F025",
+  "symptom": "shirt collar reads as a funnel/cowl standing 2 cm off the neck; points rounded",
+  "categories": [
+   "collars",
+   "shirts",
+   "jackets"
+  ],
+  "root_cause": "rectangular stand (top edge = neckline length) opens into a cone; leaf arranged rolled far out (rad 0.6) dragged it outward; 8 mm point extension invisible",
+  "repro": "shirt regular poplin",
+  "failed_fixes": [
+   "point extension alone (2.6 cm tangent + 1.2 cm drop): still funnel"
+  ],
+  "fix": "curved stand = annular sector with a top edge 3 cm shorter than the neckline (leaf neck edge matches it); leaf falls closer (rad 0.3); stand 2.8 cm",
+  "prevention": "draft_shirt_collar(stand_curve, point_ext, point_drop)",
+  "validation": "outfit7c close-up: back collar hugs the neck; no cowl. Points still read rounded at the front",
+  "confidence": "supported (visual)",
+  "status": "partial"
  }
 ]

@@ -27,14 +27,18 @@ BOTTOM_EASE = {
 }
 
 
-def _leg_outline(xs, ys, front, B, g):
-    """Return CCW segments for a left-leg panel (side seam toward +x)."""
+def _leg_outline(xs, ys, front, B, g, taper=0.0):
+    """Return CCW segments for a left-leg panel (side seam toward +x).
+    taper: the outseam leaves the hip and runs in toward the knee from the hip line instead of
+    holding the full hip width down to the crotch line (that carried hip width into the upper
+    thigh, where it hung as a bulge on straight-cut wool trousers: weft-compressed, trous s3)."""
     (x_cp, cf_x, side_x, cf_top, side_top, fk, hf, ext) = xs
     (y_k, y_c, y_hip, y_top) = ys
     hem = np.array([[-hf, 0.0], [hf, 0.0]])
-    out_pts = PT.resample(np.array([[hf, 0], [fk, y_k], [side_x, y_c]]), 12)
-    hip_curve = bezier((side_x, y_c), (side_x + 0.004, y_c + (y_hip - y_c) * 0.6), (side_x, y_hip),
-                       (side_top, y_top), 14)
+    side_c = side_x - taper * max(0.0, side_x - fk)
+    out_pts = PT.resample(np.array([[hf, 0], [fk, y_k], [side_c, y_c]]), 12)
+    hip_curve = bezier((side_c, y_c), (side_c + (side_x - side_c) * 0.8 + 0.002, y_c + (y_hip - y_c) * 0.6),
+                       (side_x, y_hip), (side_top, y_top), 14)
     outseam = np.r_[out_pts, hip_curve[1:]]
     waist = np.array([[side_top, y_top], [cf_top, y_top]])
     rise = np.array([[cf_top, y_top], [cf_x, y_c + ext * 1.4]])
@@ -53,8 +57,10 @@ def _mirror_panel(name, segs):
     return Panel(name, out)
 
 
-def draft_trousers(B, cut="skinny", length="full", rise=0.0):
+def draft_trousers(B, cut="skinny", length="full", rise=0.0, taper=None):
     m = B.m
+    if taper is None:
+        taper = {"straight": 0.3, "relaxed": 0.2}.get(cut, 0.0)
     g = PT._measures(B)
     s = g["s"]
     eh, et, ek, ea = BOTTOM_EASE[cut]
@@ -67,6 +73,8 @@ def draft_trousers(B, cut="skinny", length="full", rise=0.0):
     # "full" ends on the foot: m["ankle"] is the narrowest lower leg (well above the malleolus)
     hem_z = {"full": m["floor"] + 0.055 * s, "break": m["floor"] + 0.08 * s, "crop": m["ankle"] + 0.06 * s,
              "knee": m["knee"] - 0.03, "shorts": m["crotch"] - 0.1 * s, "short": m["crotch"] - 0.05 * s}[length]
+    if hem_z > m["knee"]:
+        taper = 0.0                   # shorts: the hem opening is the thigh; nothing to taper toward
     y_c = m["crotch"] - hem_z + 0.004
     y_hip = y_c + (m["hip"] - m["crotch"])
     y_k = max(y_c - (m["crotch"] - m["knee"]), 0.02) if hem_z < m["knee"] else y_c * 0.5
@@ -92,7 +100,8 @@ def draft_trousers(B, cut="skinny", length="full", rise=0.0):
             Kg = Ag
         fk = Kg / 4 + (-0.005 if front else 0.005)
         hf = Ag / 4 + (-0.005 if front else 0.005)
-        segs = _leg_outline((x_cp, cf_x, side_x, cf_top, side_top, fk, hf, ext), (y_k, y_c, y_hip, y_top), front, B, g)
+        segs = _leg_outline((x_cp, cf_x, side_x, cf_top, side_top, fk, hf, ext), (y_k, y_c, y_hip, y_top), front, B, g,
+                            taper=taper)
         L = Panel(f"{side_name}_L", segs)
         R = _mirror_panel(f"{side_name}_R", segs)
         L.meta = {"crotch_seg": dict(segs)["crotch"], "cf_x": cf_x, "side_x": side_x, "cf_top": cf_top, "side_top": side_top, "y_top": y_top,
@@ -276,7 +285,8 @@ def make_trousers(kind, B, fit, fabric, color, name, p):
     fabric = fabric or {"jeans": "stretch_denim", "trousers": "twill", "shorts": "denim",
                         "leggings": "athletic_compression", "bike_shorts": "athletic_compression"}[kind]
     stretchy = kind in ("leggings", "bike_shorts")
-    panels, info = draft_trousers(B, cut, length, rise=p.get("rise", 0.045 if stretchy else 0.0))
+    panels, info = draft_trousers(B, cut, length, rise=p.get("rise", 0.045 if stretchy else 0.0),
+                                  taper=p.get("thigh_taper"))
     arrange_trousers(B, panels, info, gap=p.get("gap", 0.006))
     ob, data = PT.build_garment(name, panels, SEAMS_TROUSERS, B, h=p.get("h", 0.01), seed=p.get("seed", 2))
     fams = {"outseam_sdf": (("outseam",), [0, 1]), "inseam_sdf": (("inseam",), [0, 1]),
