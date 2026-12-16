@@ -469,8 +469,10 @@ def _contact_solve(rig, body_obj, m, frame, tol=0.004, iters=3):
         total = 0.0
         for _ in range(iters):
             z0 = _foot_lows(rig, body_obj, frame)[k]
+            if z0 is None:
+                break
             dz = z0 - m["floor"]
-            if z0 is None or dz <= tol:
+            if dz <= tol:
                 break
             # probe: +1.5 deg of flexion, measure the change in foot height
             q0 = pb.rotation_quaternion.copy()
@@ -628,7 +630,11 @@ def pose_test(body="Head", pose="walk", frames_in=30, settle=25, quality=8):
     # rigid followers (shoes, eyes): skinned to the body, no cloth
     rigid = [o for o in bpy.data.objects if o.type == "MESH" and o not in garments and o not in parts
              and o not in shells and o not in shell_parts
-             and o is not body_obj and o.name.startswith(("Shoe", "Eye"))] + shells + shell_parts
+             and o is not body_obj and o.name.startswith("Eye")] + shells + shell_parts
+    # shoes are rigid: moved by their foot bone's transform after the simulation (skinned, an upper
+    # sank 19 cm with 100 % foot weights while the soles stayed -- skinning a rigid object is the
+    # wrong tool)
+    shoes = [o for o in bpy.data.objects if o.type == "MESH" and o.name.startswith("Shoe")]
     # (shoe soles are children of the uppers: a deformed parent does not carry its children, so
     #  every Shoe*/Eye* mesh is skinned itself; parented soles stayed on the floor in the crouch)
     # layer culling (hidden inner faces under an outer garment) was valid for the rest pose only:
@@ -781,6 +787,22 @@ def pose_test(body="Head", pose="walk", frames_in=30, settle=25, quality=8):
                         bpy.ops.object.surfacedeform_bind(modifier="BH_Follow")
                     except RuntimeError:
                         pass
+    # rigid shoes follow the foot bones (final frame)
+    for o in shoes:
+        k = "L" if "_L" in o.name else "R"
+        pb = rig.pose.bones[f"foot_{k}"]
+        D = rig.matrix_world @ pb.matrix @ pb.bone.matrix_local.inverted() @ rig.matrix_world.inverted()
+        o.matrix_world = D @ o.matrix_world
+    import os as _os
+    if _os.environ.get("BH_POSE_DEBUG"):
+        dg_ = bpy.context.evaluated_depsgraph_get()
+        for o_ in [body_obj] + [o for o in rigid if "upper" in o.name or "sole" in o.name]:
+            e_ = o_.evaluated_get(dg_)
+            me_ = e_.to_mesh()
+            Z_ = np.array([o_.matrix_world @ v.co for v in me_.vertices])[:, 2]
+            e_.to_mesh_clear()
+            print("DBG", o_.name, "eval z", round(float(Z_.min()), 3), round(float(Z_.max()), 3),
+                  [md.name + (":" + md.object.name if getattr(md, "object", None) else "") for md in o_.modifiers], flush=True)
     # freeze the posed state into the meshes: cached cloth does not follow later object transforms
     # (the presentation turntable rotated the body but left every garment facing front)
     frozen = 0
@@ -809,7 +831,39 @@ def pose_test(body="Head", pose="walk", frames_in=30, settle=25, quality=8):
             inner = [g for g in garments if ranks.get(g.name, 0) < ranks[ob.name]] + tight_g
             inner += [p_ for p_ in parts + shell_parts if p_.parent in inner]
             culled += CL._mask_covered_layers(ob, body_obj, only=inner)
-    shoes_ = [o for o in rigid if o.name.startswith("Shoe")]
+    # small hardware (rivets, buttons) of inner layers does not collide (it snagged hems), so where an
+    # outer garment now covers it, hide it -- rivets showed through a raised tee (pose test)
+    from mathutils.bvhtree import BVHTree as _BV
+    import bmesh as _bm
+    outer = [g for g in garments if ranks.get(g.name, 0) > 0]
+    hidden_hw = 0
+    if outer:
+        dg_ = bpy.context.evaluated_depsgraph_get()
+        trees = []
+        for g in outer:
+            e_ = g.evaluated_get(dg_)
+            b_ = _bm.new()
+            b_.from_mesh(e_.to_mesh())
+            e_.to_mesh_clear()
+            b_.transform(g.matrix_world)
+            trees.append(_BV.FromBMesh(b_))
+            b_.free()
+        inner_hw = [o for o in parts + shell_parts if o.parent not in outer
+                    and not any(md.type == "SOLIDIFY" for md in o.modifiers)]
+        from . import construction as _CN
+        surf = _CN.Surface(body_obj)
+        for o in inner_hw:
+            c = o.matrix_world @ (sum((v.co for v in o.data.vertices), Vector()) / max(len(o.data.vertices), 1))
+            loc, nb, _, _ = surf.nearest(c, 0.1)
+            if loc is None:
+                continue
+            # covered = the outer garment lies over it along the body normal (not merely nearby: a
+            # back-pocket rivet just below a tee hem stays visible)
+            if any(t.ray_cast(c - nb * 0.002, nb, 0.05)[0] is not None for t in trees):
+                o.hide_render = True
+                o.hide_viewport = True
+                hidden_hw += 1
+    shoes_ = shoes
     if shells or shoes_:
         _remask_shells(body_obj, shells + shell_parts + shoes_)
     if body_obj.modifiers.get("Collision"):
@@ -821,7 +875,8 @@ def pose_test(body="Head", pose="walk", frames_in=30, settle=25, quality=8):
         st.animation_data_clear()
         st.location.z = 0.0
     return {"pose": pose, "frames": sc.frame_end, "garments": info, "frozen_modifiers": frozen,
-            "pelvis_dz": round(grounded, 3), "contact_fix_deg": contact_fix, "seat": seat, "culled_inner_verts": culled,
+            "pelvis_dz": round(grounded, 3), "contact_fix_deg": contact_fix, "seat": seat,
+            "hidden_inner_hardware": hidden_hw, "culled_inner_verts": culled,
             "secs": round(time.time() - t0, 1)}
 
 

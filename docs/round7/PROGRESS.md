@@ -196,3 +196,14 @@ Rule: the product is the *skill*; a one-off render is not evidence. Every fix mu
 3. Close-up (macro) renders per textile; final first-pass vs refined sheet for all 9.
 2. Leather look (grain-driven roughness, crease lines), jacket collar height.
 3. 7D shell-path; 7C macro + lighting; rig/pose; benchmark regeneration.
+
+## Session 10 (12-16) — skeletal audit before garment physics
+- Rig audit found the facing sign inverted (every sagittal motion mirrored), a wrong trunk-bend
+  sign, a body-axis elbow hinge, A-pose-relative arm motions, posed-body measuring, a misplaced toe
+  joint, height-band hip weights. All fixed; motion directions verified numerically
+  (bench/rig_audit3.json), contact/balance/angles validated for 6 poses (bench/pose_validate.json, 6/6).
+- Body-only check renders were themselves misleading (turntable rotates the mesh, not the rig).
+- Pose-test pipeline bugs found while re-running: build mechanics not reused (jeans posed 33x
+  stiffer), seat built 1.2 m low, shoes double-skinned, parented soles, shell-edge holes, hardware
+  snagging hems. Skin-tight pattern garments and shoes now follow the body rigidly/skinned.
+- Re-attribution and final results: knowledge/posing.md. 3 PASS, 4 PARTIAL, 1 FAIL (jacket).

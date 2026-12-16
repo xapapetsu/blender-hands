@@ -81,6 +81,22 @@ wrong pose, so the garment was being judged on an impossible motion.
 | hoodie+joggers walk (partial) | backward kick | hood stands as a cowl (a build issue, present in the A-pose too) | see final table |
 | jacket arm raise (fail) | forearm rest bend; elbow hinge axis | stiff leather over a shirt, 3 cloth layers: sleeves ride up and crumple | see final table |
 
+### Final results on the validated poses (docs/round7/r7_pose_tests_validated.jpg)
+
+| test | first verdict | now | remaining cause (all clothing-side) |
+|---|---|---|---|
+| tee+jeans walk | partial | PARTIAL | tee hem crumples/rags where it meets the skinned jeans at the waistband |
+| tee+jeans arm raise | fail | PARTIAL | tee rides up correctly, waistband covered; same hem crumpling, small specks at the hem |
+| tee+jeans crouch | fail | PARTIAL | jeans PASS (cover knees and seat, folds); tee hem ragged at the back |
+| dress walk | promising | PASS | - |
+| dress sit | incomplete | PASS | (seat) dress lies over the lap and seat, hem falls over the knees |
+| athletic crouch | fail | PASS | small heel tab sticks out of one shoe |
+| hoodie+joggers walk | partial | PARTIAL | hood stands as a cowl with front flaps (also in the A-pose build) |
+| jacket+shirt+jeans arm raise | fail | FAIL | stiff leather sleeves ride up and crumple; shirt sleeves show; 3 cloth layers |
+
+Of the 4 first-pass FAILs: 1 now passes (athletic), 2 became partial (tee+jeans arm raise and crouch),
+1 still fails (leather jacket). Both earlier "incomplete/promising" dress tests pass.
+
 Lesson: validate the skeleton (rig_audit.py, pose_validate.py) BEFORE judging garment physics.
 Every one of the 8 first-pass tests had a skeletal component.
 
