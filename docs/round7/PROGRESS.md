@@ -229,3 +229,19 @@ Rule: the product is the *skill*; a one-off render is not evidence. Every fix mu
   knowledge/hoodie_reference.md (photos not committed). Main corrections for the next hoodie
   attempt: the hood stands around the neck to ear height, its face edges overlap in a V at the CF
   throat, add drawcords/eyelets, and the shoulders slope smoothly.
+
+## Session 12 — item 3, leather jacket in poses
+- Arm raise FIXED. F028: a constant 0.18 sleeve goal let the arm tunnel out of the stiff sleeve. Now
+  carry-then-release, sleeved garments only: goal 0.7 while the pose is keyed in, pin_stiffness
+  keyed down to 0.26 over the settle (same final holding force). F029: sharp armhole fins and
+  lining specks. Bending drops to 35 % at the sides around the shoulder joints (tops with
+  bend > 60). Rejected: a posed outer-layer lift (it opened a slit at the yoke line) and relief
+  across the chest (it made a yoke crease).
+- Verified with the final code: jacket arm raise (pose27), athletic crouch, dress sit (identical to
+  the pre-change code), tee+jeans arm raise and crouch. layercheck jacket/shirt 0.66 %, at the
+  collar by design.
+- OPEN F027: arms-down poses (walk) give pointed shoulder peaks on the hoodie and the jacket. The
+  A-pose re-sim control is clean, so the cause is the arm-down motion. Ruled out: sleeve-goal ramp,
+  shoulder bending relief, soft goal over the shoulder point, garment weight change above the
+  pivot. Next idea: build or pre-settle tops with the arms nearer the body.
+- Sheet: docs/round7/r7_jacket_poses.jpg

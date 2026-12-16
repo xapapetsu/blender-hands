@@ -527,21 +527,23 @@
  },
  {
   "id": "F027",
-  "symptom": "Hoodie in walk/relaxed: shoulders read as squared 'wings' (angular peaks over the shoulder joints)",
+  "symptom": "Tops in arms-down poses (walk/relaxed): pointed 'epaulette' peaks at both shoulder points. Seen on the fleece hoodie and, stronger, the leather jacket (light lining specks show where Solidify inverts at the peak).",
   "categories": [
    "posing",
    "skinning",
    "shoulder"
   ],
-  "root_cause": "Open. Not the garment: measured, the outermost hoodie point at shoulder level stands only 1.4-2.3 cm off the skin. The posed body itself has broad, flat-topped shoulders when the arms come down from the A-pose, plus a small notch on the left acromion; the garment follows that shape.",
+  "root_cause": "Open, narrowed down. Control run: re-simulating the jacket in the A-pose (no motion, pose26) is clean, so the re-sim setup (colliders, pre-lift, mechanics) is not the cause; the peaks come from the arm-down motion itself. In walk the jacket's shoulder point stands ~3 cm higher above the skin than at rest (right side +45..56 mm vs +13..20 mm).",
   "repro": "r7/bench b4h3_hoodie_joggers + posetest walk (pose16-18)",
   "failed_fixes": [
    "Arm goal ramped in from the shoulder (t_arm 6-16 cm): render diff 0.39/255, no visible change",
    "Shoulder bending relief (bend x0.15 within 7-14 cm of the shoulder joints, vertex_group_bending): no visible change",
-   "Shoulder-cap arm weight x0.35 above the joint: body silhouette barely changed (side-by-side /tmp/rsh_cmp); reverted to keep the validated rig"
+   "Shoulder-cap arm weight x0.35 above the joint: body silhouette barely changed (side-by-side /tmp/rsh_cmp); reverted to keep the validated rig",
+   "Soft 0.4 goal over the shoulder point band (|x| 0.13-0.22): no visible change (pose24)",
+   "Garment skin weights: 80 % of upper-arm weight moved to the chest above the shoulder pivot: no visible change (pose25)"
   ],
   "fix": null,
-  "prevention": "Before changing cloth for a shoulder defect, measure garment stand-off and render the body alone in the same pose",
+  "prevention": "Next candidates: build or pre-settle tops with the arms nearer the side (the A-pose sleeve cap and armhole shape is what has to change), or key the arm-down motion more slowly with a stronger pin on the sleeve cap and compare per-frame where the tent starts.",
   "validation": "pending",
   "confidence": "medium (cause located in the body deformation, mechanism not yet fixed)",
   "status": "open"
@@ -557,7 +559,7 @@
   "root_cause": "A constant 0.18 sleeve goal could not carry a stiff sleeve (leather bend 242, quality 22) through a 120 deg arm raise in 40 frames. The arm tunnelled out of the sleeve, and the shirt sleeve with it. Not a skeleton error (rig audit passed).",
   "repro": "r7/bench n8_jacket_shirt_jeans + posetest arm_raise (pose15)",
   "failed_fixes": [],
-  "fix": "Carry-then-release: arm goal 0.7 while the pose is keyed in, pin_stiffness keyed from 1.0 down to 0.26 over the settle (0.7 x 0.26 = the old 0.18 at the result frame). Hard pins (>= 0.999) are unaffected. Leg goal raised to 0.15/0.26 so its final value is unchanged.",
+  "fix": "Carry-then-release: arm goal 0.7 while the pose is keyed in, pin_stiffness keyed from 1.0 down to 0.26 over the settle (0.7 x 0.26 = the old 0.18 at the result frame). Hard pins (>= 0.999) are unaffected. Leg goal raised to 0.15/0.26 so its final value is unchanged. Only for garments with real sleeves (>3 % of vertices on the arm beyond 10 cm), so sleeveless garments keep the old constant goals.",
   "prevention": "Any pose that moves a limb far: the goal must carry the garment during the motion, then release it to drape",
   "validation": "pose19: both sleeves follow the arms to the wrist in all four views",
   "confidence": "high",
@@ -580,8 +582,8 @@
   ],
   "fix": "Bending relief only at the sides: for tops with bend > 60, bending falls to 35 % within 10 cm of the shoulder joints (ramping back by 16 cm) and only where |x - cx| > 10 cm (full by 14 cm). Uses vertex_group_bending with bending_stiffness 0 and _max = the build value.",
   "prevention": "Specks in an inner-layer colour can be the garment's own lining: check the materials before blaming layering. Never lift posed geometry along one height (seams line up with it).",
-  "validation": "pose22: no slit, no lining specks, only one small rounded fold at the back armpit; layercheck 0.66 % (p95 3.3 mm), concentrated at the collar where the shirt collar sits outside by design. Regression poses: see PROGRESS.",
+  "validation": "pose22: no slit, no lining specks, only one small rounded fold at the back armpit; layercheck 0.66 % (p95 3.3 mm), concentrated at the collar where the shirt collar sits outside by design. Regression poses: see PROGRESS. Final code (pose27): jacket arm raise same as pose22; dress sit is pixel-identical to the pre-change code (pose28 vs pose27, mean diff 0.0); athletic crouch and tee+jeans arm raise/crouch unchanged.",
   "confidence": "medium",
-  "status": "fixed-pending-regression"
+  "status": "fixed"
  }
 ]

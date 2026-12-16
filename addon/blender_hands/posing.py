@@ -682,14 +682,18 @@ def pose_test(body="Head", pose="walk", frames_in=30, settle=25, quality=8):
         # the result frame. A constant 0.18 could not carry a stiff sleeve through a 120 deg arm
         # raise: the arm tunnelled out of both the leather sleeve and the shirt sleeve, which ended
         # up as crumpled cap sleeves. Weights >= 0.999 are hard pins and pin_stiffness leaves them alone.
-        pin = np.maximum(pin, CARRY_GOAL * is_arm[nn].astype(float))
+        # only garments with real sleeves: releasing pin_stiffness also weakens the soft support
+        # band, and a sleeveless dress then slid down and bunched on the seat (pose23 sit, F028)
+        sleeved = float((is_arm[nn] & (t_arm[nn] > 0.10)).mean()) > 0.03
+        carry_goal, release = (CARRY_GOAL, CARRY_RELEASE) if sleeved else (0.18, 1.0)
+        pin = np.maximum(pin, carry_goal * is_arm[nn].astype(float))
         # trouser legs: same soft goal along the legs (knees broke through stretch denim at 118 deg of
         # knee flexion: the skin outran the cloth). Not for skirts/dresses, which must swing free.
         Xz = X[:, 2]
         if Xz.max() < m["waist"] + 0.06 and getattr(ob, "get", None) and ob.get("bh_kind") not in ("skirt",) \
                 and "skirt" not in ob.name.lower():
             legw = W_body[nn][:, [names.index(n) for n in ("thigh_L", "thigh_R", "shin_L", "shin_R")]].sum(1)
-            pin = np.maximum(pin, (0.15 / CARRY_RELEASE) * np.clip(legw, 0, 1))  # 0.15 after release
+            pin = np.maximum(pin, 0.15 * np.clip(legw, 0, 1))
         pg = ob.vertex_groups.get("bh_pin") or ob.vertex_groups.new(name="bh_pin")
         for i in np.nonzero(pin > 0.02)[0]:
             pg.add([int(i)], float(pin[i]), "REPLACE")
@@ -758,11 +762,12 @@ def pose_test(body="Head", pose="walk", frames_in=30, settle=25, quality=8):
         s.air_damping = 1.0
         s.vertex_group_mass = "bh_pin"
         s.pin_stiffness = 1.0
-        f_rel = 1 + frames_in
-        s.keyframe_insert("pin_stiffness", frame=f_rel)
-        s.pin_stiffness = CARRY_RELEASE
-        s.keyframe_insert("pin_stiffness", frame=f_rel + max(settle - 6, 4))
-        s.pin_stiffness = 1.0
+        if release < 1.0:
+            f_rel = 1 + frames_in
+            s.keyframe_insert("pin_stiffness", frame=f_rel)
+            s.pin_stiffness = release
+            s.keyframe_insert("pin_stiffness", frame=f_rel + max(settle - 6, 4))
+            s.pin_stiffness = 1.0
         cl.collision_settings.use_collision = True
         # garment-on-garment margins must fit inside the as-built layer clearance (~2-3 mm after
         # _resolve_layers). With 3 mm here + 3 mm on the inner collider the solver shoved the tee
