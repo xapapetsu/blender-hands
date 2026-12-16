@@ -260,3 +260,8 @@ Rule: the product is the *skill*; a one-off render is not evidence. Every fix mu
   - real-world pitch audit: jersey 0.8, denim 1.3, linen 0.6, poplin 0.3, canvas 0.9 mm.
 - Rules and pitch table: knowledge/textile_shaders.md. Sheets: r7_swatches_before.jpg / _after.jpg.
 - Next: verify on the rebuilt jacket outfit (r7/bench/n8c), close-ups under studio/overcast/sunset.
+- Verified on a rebuilt outfit (r7/bench/n8c): the leather jacket reads satin-matte in studio and
+  natural under overcast and sunset (r7_leather_jacket_shader.jpg); jeans/shirt unchanged in
+  character. Compact textile sheet: r7_shaders_before_after.jpg.
+- Not shader issues, left for later: lumpy chest surface on the jacket (drape), zip teeth read as a
+  bright zigzag (hardware material, 7E).
