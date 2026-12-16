@@ -701,6 +701,15 @@ def pose_test(body: str = "Head", pose: str = "walk", frames_in: int = 30, settl
 
 
 @mcp.tool()
+def fabric_swatches(textiles: list[str] | None = None, out_dir: str = "/tmp/bh_swatches", height: int = 420,
+                    samples: int = 24):
+    """Render textiles (default: the whole library) on one folded 24 cm swatch at full-body scale,
+    medium, grazing light and a 4 cm macro with a 1 cm ruler. Use after any shader change to catch
+    pixel-grid noise, cloudy tone, plastic gloss and wrong texture scale. Returns PNG paths."""
+    return _txt(_call("fabric_swatches", textiles=textiles, out_dir=out_dir, height=height, samples=samples))
+
+
+@mcp.tool()
 def garment_quality(garment: str, body: str = "Head"):
     """Measurable quality report: strain vs pattern (pulling / crushing), stucco (crumple) share,
     symmetry and periodicity of the drape (procedural-looking folds), stand-off, seam closure,

@@ -7,13 +7,14 @@ distance attributes written by clothing/construction. Fabric identity at a dista
 heather mottling (jersey), warp slub streaks + abraded ridges + seam fade (denim), stretch whitening
 (spandex), wales (rib), anisotropic sheen along the grain (satin), and cavity darkening in folds.
 """
+import math
 import bpy
 
 from .ops import command
 
 FABRICS = {
     "jersey": {"color": (0.78, 0.76, 0.72), "rough": 0.88, "sheen": 0.35, "sheen_rough": 0.45, "structure": "knit",
-               "pitch": 0.0011, "heather": 0.05, "thickness": 0.0008,
+               "pitch": 0.0008, "heather": 0.05, "thickness": 0.0008,
                "cloth": {"mass": 0.15, "tension": 10, "shear": 4, "bending": 1.0}},
     "rib": {"color": (0.75, 0.74, 0.72), "rough": 0.88, "sheen": 0.3, "structure": "rib", "pitch": 0.0024,
             "heather": 0.06, "thickness": 0.0014, "cloth": {"mass": 0.2, "tension": 12, "shear": 5, "bending": 0.2}},
@@ -33,25 +34,32 @@ FABRICS = {
              "cloth": {"mass": 0.12, "tension": 6, "shear": 3, "bending": 0.05}},
     "sheer": {"color": (0.02, 0.018, 0.018), "rough": 0.45, "sheen": 0.5, "structure": "micro", "pitch": 0.0004,
               "alpha": True, "thickness": 0.0002, "cloth": {"mass": 0.05, "tension": 5, "shear": 2, "bending": 0.02}},
-    "denim": {"color": (0.012, 0.024, 0.068), "rough": 0.84, "sheen": 0.08, "structure": "twill", "pitch": 0.0016,
+    "denim": {"color": (0.012, 0.024, 0.068), "rough": 0.84, "sheen": 0.08, "structure": "twill", "pitch": 0.0013,
               "wash": True, "slub": 0.07, "abrade": 0.2, "seam_fade": 0.35, "thread": (0.55, 0.3, 0.07),
               "thickness": 0.0011, "cloth": {"mass": 0.45, "tension": 40, "shear": 20, "bending": 6.0}},
     "twill": {"color": (0.42, 0.36, 0.26), "rough": 0.8, "sheen": 0.1, "structure": "twill", "pitch": 0.0009,
               "slub": 0.05, "thickness": 0.0008, "cloth": {"mass": 0.3, "tension": 25, "shear": 12, "bending": 2.0}},
     # matte drapey wovens: viscose crepe (fine pebbled plain weave, soft sheen), nylon taffeta
-    "crepe": {"color": (0.45, 0.12, 0.12), "rough": 0.74, "sheen": 0.22, "sheen_rough": 0.5, "structure": "plain",
-              "pitch": 0.0005, "heather": 0.02, "thickness": 0.0003, "cloth": {}},
-    "nylon": {"color": (0.1, 0.1, 0.11), "rough": 0.5, "sheen": 0.25, "sheen_rough": 0.35, "structure": "plain",
+    "crepe": {"color": (0.45, 0.12, 0.12), "rough": 0.74, "sheen": 0.22, "sheen_rough": 0.5, "structure": "crepe",
+              "pitch": 0.0009, "bump_dist": 0.9, "heather": 0.02, "thickness": 0.0003, "cloth": {}},
+    # nylon/polyester plain weaves: rough 0.5 drew wet-plastic highlights on the swatch rig (7C)
+    "nylon": {"color": (0.1, 0.1, 0.11), "rough": 0.6, "spec": 0.4, "sheen": 0.35, "sheen_rough": 0.35, "structure": "plain",
               "pitch": 0.0004, "thickness": 0.0002, "cloth": {}},
-    "satin": {"color": (0.55, 0.12, 0.14), "rough": 0.22, "sheen": 0.4, "aniso": 0.75, "structure": "micro",
+    # satin: the highlight comes from long warp floats -> anisotropic and tinted by the dye. rough 0.22
+    # isotropic-looking white blobs read as plastic (7C swatch rig)
+    "satin": {"color": (0.55, 0.12, 0.14), "rough": 0.32, "sheen": 0.4, "aniso": 0.85, "spec_tint": 0.55, "structure": "micro",
               "pitch": 0.0003, "thickness": 0.0004, "cloth": {"mass": 0.1, "tension": 8, "shear": 3, "bending": 0.03}},
-    "canvas": {"color": (0.85, 0.84, 0.8), "rough": 0.85, "sheen": 0.05, "structure": "plain", "pitch": 0.0012,
+    "canvas": {"color": (0.85, 0.84, 0.8), "rough": 0.85, "sheen": 0.05, "structure": "plain", "pitch": 0.0009,
                "slub": 0.06, "cloth": {"mass": 0.4, "tension": 40, "shear": 20, "bending": 5}},
     "rubber": {"color": (0.82, 0.82, 0.8), "rough": 0.62, "sheen": 0.0, "structure": "none", "cloth": {}},
     "rubber_dark": {"color": (0.03, 0.03, 0.03), "rough": 0.7, "sheen": 0.0, "structure": "none", "cloth": {}},
     # leather: semi-matte aniline/nappa (rough 0.52, thin coat). rough 0.45 + coat 0.12 + edge wear from
     # mild convexity read as glossy vinyl and lifted a 0.05 albedo to mid brown (jacket s9, F023)
-    "leather": {"color": (0.06, 0.035, 0.025), "rough": 0.52, "sheen": 0.04, "coat": 0.05, "coat_rough": 0.35,
+    # 7C: rough 0.52 + coat 0.05 still read as wet plastic on the swatch rig: uniform gloss. Real
+    # nappa is satin-matte, the grain pores are duller than the plateaus ("rough_grain") and the
+    # colour varies a little hide to hide.
+    "leather": {"color": (0.06, 0.035, 0.025), "rough": 0.6, "sheen": 0.06, "coat": 0.03, "coat_rough": 0.45,
+                "rough_grain": 0.14, "dye_var": 0.06, "spec_tint": 0.2,
                 "structure": "grain", "pitch": 0.0015, "edge_wear": 0.12, "edge_from": 0.65, "cloth": {"mass": 0.6, "tension": 60, "shear": 30, "bending": 10}},
     "lace": {"color": (0.9, 0.88, 0.85), "rough": 0.7, "sheen": 0.3, "structure": "lace", "pitch": 0.004,
              "alpha": True, "cloth": {"mass": 0.08, "tension": 8, "shear": 3, "bending": 0.05}},
@@ -169,6 +177,10 @@ def make_fabric(name, kind, color=None, features=None, overrides=None):
         P = uvn.outputs["UV"]                                  # (u, v, 0) metres along the grain
     else:
         P = g.node("ShaderNodeTexCoord").outputs["Object"]
+    if spec.get("spec_tint"):
+        t_ = spec["spec_tint"]
+        cc = tuple(color)[:3] if color else spec["color"]
+        b.inputs["Specular Tint"].default_value = (*(1 - t_ + t_ * min(1.0, c_ * 4) for c_ in cc), 1)
     if spec.get("aniso"):
         b.inputs["Anisotropic"].default_value = spec["aniso"]
         if grain:
@@ -225,40 +237,71 @@ def make_fabric(name, kind, color=None, features=None, overrides=None):
         v.inputs["Scale"].default_value = 1.0 / pitch
         L.new(P, v.inputs["Vector"])
         fine_h = v.outputs["Distance"]
+        if spec.get("rough_grain"):
+            # pores (cell centres, low distance) duller than the plateaus between them
+            rg = g.maprange(v.outputs["Distance"], 0.1, 0.6, spec["rough"] + spec["rough_grain"],
+                            spec["rough"] - spec["rough_grain"] * 0.5)
+            L.new(rg, b.inputs["Roughness"])
+    elif st == "crepe":
+        # crepe: over-twisted yarns pebble the surface -- an irregular fine crinkle, no regular weave
+        n_ = g.node("ShaderNodeTexNoise")
+        n_.inputs["Scale"].default_value = 1.0 / pitch
+        n_.inputs["Detail"].default_value = 4.0
+        n_.inputs["Distortion"].default_value = 1.2
+        L.new(P, n_.inputs["Vector"])
+        fine_h = n_.outputs["Fac"]
+    elif st == "mesh":
+        # engineered mesh (shoe uppers, sports panels): a regular staggered grid of round holes that
+        # show the dark lining beneath (cos(u) * cos(v) peaks on a diagonal lattice). A Voronoi
+        # cell pattern read as terrazzo (7C swatch rig).
+        sx = g.node("ShaderNodeSeparateXYZ")
+        L.new(P, sx.inputs[0])
+        cu = g.math("COSINE", g.math("MULTIPLY", sx.outputs["X"], 2 * math.pi / pitch))
+        cv_ = g.math("COSINE", g.math("MULTIPLY", sx.outputs["Y"], 2 * math.pi / pitch))
+        hole = g.maprange(g.math("MULTIPLY", cu, cv_), 0.5, 0.62, 0.0, 1.0, smooth=True)
+        C = g.mixc(C, tuple(c * 0.25 for c in col), hole)
+        fine_h = g.math("SUBTRACT", 1.0, hole)
     elif st == "lace":
         v = g.node("ShaderNodeTexVoronoi", feature="DISTANCE_TO_EDGE")
         v.inputs["Scale"].default_value = 1.0 / pitch
         L.new(P, v.inputs["Vector"])
         L.new(g.maprange(v.outputs["Distance"], 0.04, 0.08, 1.0, 0.0), b.inputs["Alpha"])
         fine_h = v.outputs["Distance"]
-    def cells(su, sv):
-        """Per-cell white noise on the grain (crisp flecks/streaks; smooth noise + a threshold
-        draws contour lines that read as wood grain)."""
+    def cells(su, sv, fill=0.48):
+        """Fibre flecks on the grain: one random value per jittered Voronoi cell (su x sv metres),
+        shaped to a soft lens inside the cell. (7C: per-cell white noise on a FLOOR grid drew
+        rectangular pixel blocks at macro distance -- heather, slub and linen read digital. Smooth
+        noise + a threshold draws contour lines that read as wood grain.)"""
         mp = g.node("ShaderNodeVectorMath", operation="MULTIPLY")
         mp.inputs[1].default_value = (1.0 / su, 1.0 / sv, 1.0)
         L.new(P, mp.inputs[0])
-        fl = g.node("ShaderNodeVectorMath", operation="FLOOR")
-        L.new(mp.outputs["Vector"], fl.inputs[0])
-        wn = g.node("ShaderNodeTexWhiteNoise", noise_dimensions="3D")
-        L.new(fl.outputs["Vector"], wn.inputs["Vector"])
-        return wn.outputs["Value"]
+        vo = g.node("ShaderNodeTexVoronoi", voronoi_dimensions="3D", feature="F1")
+        vo.inputs["Scale"].default_value = 1.0
+        vo.inputs["Randomness"].default_value = 1.0
+        L.new(mp.outputs["Vector"], vo.inputs["Vector"])
+        sep = g.node("ShaderNodeSeparateColor")
+        L.new(vo.outputs["Color"], sep.inputs["Color"])
+        lens = g.maprange(vo.outputs["Distance"], fill * 0.45, fill, 1.0, 0.0, smooth=True)
+        # outside the lens the value falls to 0.5 (neutral: neither light nor dark fleck)
+        return g.math("ADD", 0.5, g.math("MULTIPLY", g.math("SUBTRACT", sep.outputs["Red"], 0.5), lens))
 
     # heather: fibre flecks, lighter and darker yarns (0.7 x 2.2 mm cells along the wales)
     if spec.get("heather") and grain:
-        hv = cells(0.0007, 0.0022)
+        hv = cells(0.0007, 0.0022, 0.6)
         amt = spec["heather"]
-        C = g.mixc(C, tuple(min(1, c * 1.7 + 0.03) for c in col), g.maprange(hv, 0.82, 1.0, 0.0, amt * 6))
-        C = g.mixc(C, tuple(c * 0.55 for c in col), g.maprange(hv, 0.18, 0.0, 0.0, amt * 5))
+        C = g.mixc(C, tuple(min(1, c * 1.7 + 0.03) for c in col), g.maprange(hv, 0.8, 1.0, 0.0, amt * 8))
+        C = g.mixc(C, tuple(c * 0.55 for c in col), g.maprange(hv, 0.2, 0.0, 0.0, amt * 7))
     # slub: thicker warp yarn segments = short straight vertical streaks (iconic on denim)
     if spec.get("slub") and grain:
-        sv_ = cells(0.0011, 0.022)
+        sv_ = cells(0.0011, 0.022, 0.7)
         C = g.mixc(C, tuple(min(1, c * 2.4 + 0.05) for c in col), g.maprange(sv_, 0.7, 1.0, 0.0, spec["slub"] * 2.5))
     # large-scale tone variation (dye lot, wear)
     lz = g.node("ShaderNodeTexNoise")
     lz.inputs["Scale"].default_value = 5.0
     lz.inputs["Detail"].default_value = 3.0
     L.new(g.node("ShaderNodeTexCoord").outputs["Object"], lz.inputs["Vector"])
-    C = g.mixc(C, lz.outputs["Color"], 0.08, blend="OVERLAY")
+    # (0.08 read as cloudy blotches on the full-body swatch; dye-lot variation is barely visible)
+    C = g.mixc(C, lz.outputs["Color"], spec.get("dye_var", 0.03), blend="OVERLAY")
     if spec.get("wash"):
         # denim wash: lighter on front thighs/seat (object-space normal stays put on a turntable)
         sep = g.node("ShaderNodeSeparateXYZ")
@@ -328,8 +371,9 @@ def make_fabric(name, kind, color=None, features=None, overrides=None):
     if fine_h is not None:
         bump = g.node("ShaderNodeBump")
         bump.inputs["Strength"].default_value = spec.get("knit_depth", {"rib": 0.4, "twill": 0.15, "grain": 0.4,
-                                                                         "knit": 0.18, "plain": 0.25}.get(st, 0.12))
-        bump.inputs["Distance"].default_value = pitch * 0.25
+                                                                         "knit": 0.18, "plain": 0.25,
+                                                                         "crepe": 0.7, "mesh": 0.5}.get(st, 0.12))
+        bump.inputs["Distance"].default_value = pitch * spec.get("bump_dist", 0.25)
         L.new(fine_h, bump.inputs["Height"])
         L.new(bump.outputs["Normal"], b.inputs["Normal"])
     if feats.get("crease"):

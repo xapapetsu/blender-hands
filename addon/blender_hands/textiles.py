@@ -44,16 +44,16 @@ TEXTILES = {
     "denim_rigid":         dict(phys=(400, 1.0, "woven", (2, 1), 0.82), fr=5.0, damp=4, shader="denim"),
     "denim_stretch":       dict(phys=(340, 0.9, "woven", (18, 2), 0.74), fr=5.0, damp=4, shader="denim"),
     "cotton_poplin":       dict(phys=(110, 0.25, "woven", (2, 1), 0.62), fr=3.5, damp=3, shader="twill",
-                                sh={"structure": "plain"}),
+                                sh={"structure": "plain", "pitch": 0.0003}),
     "chino_twill":         dict(phys=(260, 0.6, "woven", (2, 1), 0.72), fr=4.0, damp=4, shader="twill"),
     "linen":               dict(phys=(170, 0.35, "woven", (2, 1), 0.68), fr=4.5, damp=3, shader="canvas",
-                                sh={"rough": 0.82, "slub": 0.25}),
+                                sh={"rough": 0.82, "slub": 0.25, "pitch": 0.0006}),
     "wool_suiting":        dict(phys=(260, 0.5, "woven", (4, 2), 0.58), fr=5.0, damp=5, shader="twill",
                                 sh={"rough": 0.86, "sheen": 0.25}),
     "polyester_plain":     dict(phys=(120, 0.2, "woven", (2, 1), 0.50), fr=2.5, damp=3, shader="nylon"),
     "nylon_taffeta":       dict(phys=(70, 0.12, "woven", (2, 1), 0.55), fr=2.0, damp=2, shader="nylon"),
     "silk_charmeuse":      dict(phys=(80, 0.15, "woven", (3, 2), 0.24), fr=1.5, damp=2, shader="satin",
-                                sh={"rough": 0.3}),
+                                sh={"rough": 0.34}),
     "satin_poly":          dict(phys=(110, 0.2, "woven", (2, 1), 0.36), fr=1.5, damp=2, shader="satin"),
     "viscose_crepe":       dict(phys=(120, 0.3, "woven", (3, 2), 0.30), fr=2.5, damp=2, shader="crepe"),
     "leather_lamb":        dict(phys=(600, 1.0, "sheet", (8, 5), 0.90), fr=6.0, damp=6, shader="leather"),
@@ -61,7 +61,7 @@ TEXTILES = {
                                 sh={"rough": 0.95, "sheen": 0.45, "coat": 0.0}),
     "rubber":              dict(phys=(900, 2.0, "sheet", (300, 300), 0.95), fr=9.0, damp=8, shader="rubber"),
     "shoe_mesh":           dict(phys=(250, 1.5, "knit", (30, 10), 0.80), fr=6.0, damp=6, shader="lace",
-                                sh={"structure": "mesh"}),
+                                sh={"structure": "mesh", "pitch": 0.0028, "alpha": False}),
 }
 
 # bending calibrated with calibrate() (virtual Cusick, h = 1 cm); loaded from textile_calibration.json

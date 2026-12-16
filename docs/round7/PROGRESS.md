@@ -245,3 +245,18 @@ Rule: the product is the *skill*; a one-off render is not evidence. Every fix mu
   shoulder bending relief, soft goal over the shoulder point, garment weight change above the
   pivot. Next idea: build or pre-settle tops with the arms nearer the body.
 - Sheet: docs/round7/r7_jacket_poses.jpg
+
+## Session 13 — item 4 (7C shaders), in progress
+- New tool `fabric_swatches` (textile_macro.py, MCP tool): every textile on one folded 24 cm
+  swatch (full-body scale / medium / grazing / 4 cm macro with ruler).
+- Fixed from the library review:
+  - grid-block heather/slub replaced by jittered Voronoi lens flecks;
+  - cloudy dye overlay cut 8 % -> 3 %;
+  - nylon/polyester gloss lowered (rough 0.6);
+  - satin anisotropic 0.85 with dye-tinted specular;
+  - leather satin-matte (rough 0.6, coat 0.03, duller pores, spec tint);
+  - crepe crinkle;
+  - regular shoe mesh holes;
+  - real-world pitch audit: jersey 0.8, denim 1.3, linen 0.6, poplin 0.3, canvas 0.9 mm.
+- Rules and pitch table: knowledge/textile_shaders.md. Sheets: r7_swatches_before.jpg / _after.jpg.
+- Next: verify on the rebuilt jacket outfit (r7/bench/n8c), close-ups under studio/overcast/sunset.
