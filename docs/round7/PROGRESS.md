@@ -223,3 +223,5 @@ Rule: the product is the *skill*; a one-off render is not evidence. Every fix mu
   ramp, shoulder bending relief and a shoulder-cap weight change all had no visible effect and
   were reverted (the validated rig stays as it is).
 - Sheet: docs/round7/r7_hood_fix.jpg. Next: item 3, leather jacket in poses.
+- 2026-12-16: user parked the hoodie. They will supply reference photos of real hoodies; inspect
+  those before any further hood/neckline work (V neckline, drawstring, F027 shoulders).
