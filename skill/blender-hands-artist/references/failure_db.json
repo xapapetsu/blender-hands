@@ -407,10 +407,28 @@
    "sleeve ease +5 cm: underarm seam open",
    "press the inner layer along the OUTER garment's normal: ambiguous body normals at the A-pose armpit pushed half the shirt outward (worse)"
   ],
-  "fix": "'push' layering for stiff/outer garments (default for kind=jacket, param layer_collide): arrange and sew on the bare body against a body collider thickened by layer_gap (5 mm); then CL._conform_under presses worn layers under the new garment along the body normal (twice: after weld and against the final solidified+subdivided surface); _resolve_layers lifts the outer layer with a stiffness-scaled feather span (_layer_span: 1 for knits .. 2.5 for leather) and clear 3.5 mm; CL._mask_covered_layers culls fully covered inner-layer faces with a non-destructive 'LayerCull' Mask modifier (1.5 cm visible band at every outer edge). Body.add_layers now tags worn-sleeve points as arm",
+  "fix": "'push' layering for stiff/outer garments (default for kind=jacket, param layer_collide): arrange and sew on the bare body against a body collider thickened by layer_gap (5 mm); then CL._conform_under presses worn layers under the new garment along the body normal (twice: after weld and against the final solidified+subdivided surface); _resolve_layers lifts the outer layer with a stiffness-scaled feather span (_layer_span: 1 for knits .. 2.5 for leather) and clear 3.5 mm; CL._mask_covered_layers culls fully covered inner-layer faces with a non-destructive 'LayerCull' Mask modifier (1.5 cm visible band at every outer edge). Body.add_layers now tags worn-sleeve points as arm ; sewn-on bands (cuffs) are sheets, not rigid hardware (rigid = no Solidify), and verts poking through are never kept in the visible edge band",
   "prevention": "outer garments never sew while sandwiched between colliders; inner layers conform; covered inner geometry is culled like the body under clothes",
-  "validation": "jacket9: seams closed (mean gap 1.31 mm, no seam > 3 mm), no lumps, shirt tail/collar visible, material-ID render shows only one small residual patch at a forearm (was ~10 patches); build 350 s (was >20 min, failed)",
+  "validation": "jacket10 + cull fix: material-ID render shows no shirt through the jacket in any of 4 views; seams closed; 370 s",
   "confidence": "confirmed (A/B, material-ID renders)",
-  "status": "validated for jacket-over-shirt; residual small forearm poke near the shirt cuff"
+  "status": "validated for jacket-over-shirt"
+ },
+ {
+  "id": "F023",
+  "symptom": "dark leather (albedo 0.05) renders mid brown and wet/vinyl-glossy",
+  "categories": [
+   "shaders",
+   "leather"
+  ],
+  "root_cause": "rough 0.45 + clear coat 0.12 + edge-wear lightening triggered from mild convexity (0.3) over most of a puffy jacket; Roughness input is node-driven (thread mix), so editing the BSDF default does nothing",
+  "repro": "jacket9 studio render",
+  "failed_fixes": [
+   "setting Principled Roughness default_value in the .blend (linked input: no effect)"
+  ],
+  "fix": "leather spec rough 0.52, coat 0.05 (coat_rough 0.35), sheen 0.04, edge_wear 0.12 from convexity 0.65",
+  "prevention": "edit FABRICS specs, not built materials; check links before tweaking inputs",
+  "validation": "jacket10 studio: darker, highlights broader and duller; still reads smooth (no crease lines) -- geometry, not shader",
+  "confidence": "supported (visual A/B)",
+  "status": "partial"
  }
 ]

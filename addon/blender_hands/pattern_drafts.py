@@ -636,9 +636,11 @@ def make_top(kind, B, fit, fabric, color, name, p):
         dr.setdefault("sleeveless", True)
         dr.setdefault("strap_w", 0.012 * B.m["height"] / 1.65)
         dr.setdefault("chest_ease", 0.06)
-        dr.setdefault("waist_shaping", 0.75)
-        dr.setdefault("waist_ease", 0.06)
-        dr.setdefault("flare", p.get("flare", 0.32))
+        dr.setdefault("waist_shaping", 0.95)
+        dr.setdefault("waist_ease", 0.05)
+        # flare 0.6 + squared hem: clean A-line fall (dress s3). 0.8, or a finer mesh (h 0.009),
+        # curled the hem inward into a balloon -- keep h 0.012 for dresses until the hem field is fixed
+        dr.setdefault("flare", p.get("flare", 0.6))
         dr.setdefault("back_neck_drop", 0.09)
         dr.setdefault("neck_halfwidth", None)
         if dr["neck_halfwidth"] is None:

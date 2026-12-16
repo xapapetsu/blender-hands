@@ -101,8 +101,15 @@ Rule: the product is the *skill*; a one-off render is not evidence. Every fix mu
   panels or slash-and-spread at CF/CB) so it falls in vertical godets. Strap: check how the
   neckline and armhole cut meet the strap_w shoulder in _draft_top.
 
+## Session 5 (12-15)
+- Dress refined: straps now start the neckline at the strap's inner edge (true 1.2 cm straps);
+  flared hem squared to the side seam (rise = side-seam excess) -> clean A-line, no inward curl.
+  Defaults flare 0.6, waist_shaping 0.95. Finer mesh (h 0.009) or flare 0.8 curl the hem into a
+  balloon (open: hem field at fine resolution). 79 s build.
+- Jacket: no shirt visible through it in any view (bands are sheets; pokes never kept); leather
+  shader toned down (F023).
+
 ## Next
-1. Dress: distributed flare (gored/slash-spread skirt), true narrow straps; then structured
-   trousers for the shirt outfit.
+1. Structured trousers for the shirt outfit; dress hem at fine resolution.
 2. Leather look (grain-driven roughness, crease lines), jacket collar height.
 3. 7D shell-path; 7C macro + lighting; rig/pose; benchmark regeneration.

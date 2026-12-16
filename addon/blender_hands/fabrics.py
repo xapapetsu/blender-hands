@@ -47,8 +47,10 @@ FABRICS = {
                "slub": 0.06, "cloth": {"mass": 0.4, "tension": 40, "shear": 20, "bending": 5}},
     "rubber": {"color": (0.82, 0.82, 0.8), "rough": 0.62, "sheen": 0.0, "structure": "none", "cloth": {}},
     "rubber_dark": {"color": (0.03, 0.03, 0.03), "rough": 0.7, "sheen": 0.0, "structure": "none", "cloth": {}},
-    "leather": {"color": (0.06, 0.035, 0.025), "rough": 0.45, "sheen": 0.05, "coat": 0.12, "structure": "grain",
-                "pitch": 0.0015, "edge_wear": 0.3, "cloth": {"mass": 0.6, "tension": 60, "shear": 30, "bending": 10}},
+    # leather: semi-matte aniline/nappa (rough 0.52, thin coat). rough 0.45 + coat 0.12 + edge wear from
+    # mild convexity read as glossy vinyl and lifted a 0.05 albedo to mid brown (jacket s9, F023)
+    "leather": {"color": (0.06, 0.035, 0.025), "rough": 0.52, "sheen": 0.04, "coat": 0.05, "coat_rough": 0.35,
+                "structure": "grain", "pitch": 0.0015, "edge_wear": 0.12, "edge_from": 0.65, "cloth": {"mass": 0.6, "tension": 60, "shear": 30, "bending": 10}},
     "lace": {"color": (0.9, 0.88, 0.85), "rough": 0.7, "sheen": 0.3, "structure": "lace", "pitch": 0.004,
              "alpha": True, "cloth": {"mass": 0.08, "tension": 8, "shear": 3, "bending": 0.05}},
 }
@@ -158,6 +160,8 @@ def make_fabric(name, kind, color=None, features=None, overrides=None):
     b.inputs["Sheen Roughness"].default_value = spec.get("sheen_rough", 0.4)
     if spec.get("coat"):
         b.inputs["Coat Weight"].default_value = spec["coat"]
+        if "coat_rough" in spec:
+            b.inputs["Coat Roughness"].default_value = spec["coat_rough"]
         b.inputs["Coat Roughness"].default_value = 0.25
     grain = bool(feats.get("grain"))
     if grain:
@@ -280,7 +284,7 @@ def make_fabric(name, kind, color=None, features=None, overrides=None):
         amt_ = g.math("MAXIMUM", ridge, st_)
         C = g.mixc(C, tuple(min(1, c * 2.2 + 0.07) for c in col), amt_)
     if spec.get("edge_wear"):
-        ridge = g.maprange(cv, 0.3, 1.0, 0.0, spec["edge_wear"])
+        ridge = g.maprange(cv, spec.get("edge_from", 0.3), 1.0, 0.0, spec["edge_wear"])
         C = g.mixc(C, tuple(min(1, c * 3 + 0.05) for c in col), ridge)
     # construction: seams, hems, topstitch
     groove, ridge_h, thread, fade = _construction(g, P if grain else None, feats, spec)

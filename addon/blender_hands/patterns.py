@@ -522,6 +522,10 @@ def _draft_top(B, fit="regular", length="hip", sleeve="short", neck="crew", g=No
     # side-neck point on the neck base (+2 mm): with the trapezius inflection (+0.4 cm) the collar
     # stood off 1.5 cm at the sides; neck-base width hugs (collar sweep s15, F013)
     nw = o.get("neck_halfwidth", g["neck_base_hx"] + 0.002)
+    if o.get("strap_w") and "neck_halfwidth" not in o:
+        # straps: the neckline starts at the strap's inner edge, else the "strap" ran all the way
+        # from the neck base to the strap point and read as a 4 cm tank shoulder (dress s1)
+        nw = sw - o["strap_w"]
     top_z = g["neck_side_z"] + 0.004               # side-neck point sits on the trapezius
     hem_z = {"crop": m["waist"] - 0.02, "waist": m["waist"] - 0.06,
              "hip": m["crotch"] + 0.36 * (m["waist"] - m["crotch"]),
@@ -583,6 +587,14 @@ def _draft_top(B, fit="regular", length="hip", sleeve="short", neck="crew", g=No
             # curved shirt-tail hem: dips at CF/CB, rises to the side seams
             dip, rise = o["shirttail"]
             hemc = bezier((0, -dip), (hw_hem * 0.55, -dip), (hw_hem * 0.85, rise * 0.2), (hw_hem, rise), 18)
+        elif hw_hem > hw * 1.12 and hem_z < m["crotch"] - 0.02:
+            # flared skirt: square the hem to the side seam. A straight hem on a flared panel makes the
+            # bias side seam longer than CF/CB, the sides drop and the hem curls into a bell (dress s2).
+            # Raise the side corner by the side seam's excess length (standard hem-squaring rule).
+            y_hp = m["hip"] - hem_z
+            dx_ = hw_hem - hw
+            rise = math.hypot(dx_, y_hp) - y_hp
+            hemc = bezier((0, 0), (hw_hem * 0.45, 0), (hw_hem * 0.85, rise * 0.35), (hw_hem, rise), 18)
         else:
             hemc = np.array([[0, 0], [hw_hem, 0]])
         half = [("hem_C", hemc),

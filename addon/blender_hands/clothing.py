@@ -903,7 +903,9 @@ def _conform_under(ob, body_obj, clear=0.004, feather=0.035):
         th = abs(sol[0].thickness) if sol else 0.001
         M = np.array(o.matrix_world)
         X = np.array([v.co[:] for v in me.vertices]) @ M[:3, :3].T + M[:3, 3]
-        rigid = len(X) < 300
+        # rigid = solid hardware (buttons, rivets: no Solidify); sewn-on bands/cuffs are sheets
+        # (a 113-vertex shirt cuff band was moved as a block and poked through a jacket sleeve)
+        rigid = not sol
         pts = [X.mean(0)] if rigid else X
         D = np.zeros((len(pts), 3))
         for i, p in enumerate(pts):
@@ -971,11 +973,12 @@ def _mask_covered_layers(ob, body_obj, reach=0.06, keep=0.015):
     total = 0
     for o in _lower_layers(ob, body_obj):
         me = o.data
-        if len(me.vertices) < 300:                 # buttons, rivets: leave them (tiny, rigid)
+        if not any(md.type == "SOLIDIFY" for md in o.modifiers):   # buttons, rivets: leave them
             continue
         M = np.array(o.matrix_world)
         X = np.array([v.co[:] for v in me.vertices]) @ M[:3, :3].T + M[:3, 3]
         cov = np.zeros(len(X), bool)
+        poke = np.zeros(len(X), bool)            # outside the outer layer's surface: always hidden
         for i, p in enumerate(X):
             p = Vector(p)
             loc, n, _, _ = body.nearest(p, 0.1)
@@ -984,6 +987,7 @@ def _mask_covered_layers(ob, body_obj, reach=0.06, keep=0.015):
             hit, _, _, _ = obvh.ray_cast(p, n, reach)
             if hit is None:                        # poking just through: the outer layer is inside
                 hit, _, _, _ = obvh.ray_cast(p, -n, 0.012)
+                poke[i] = hit is not None
             if hit is None:
                 # body normals are ambiguous at the A-pose armpit/upper arm: also accept "under the
                 # outer surface" by its own (consistently outward) normal, if p projects inside a face
@@ -992,6 +996,7 @@ def _mask_covered_layers(ob, body_obj, reach=0.06, keep=0.015):
                     dv = p - q
                     a = dv.dot(nq)
                     hit = q if (a < 0.003 and (dv - nq * a).length < 0.004) else None
+                    poke[i] = hit is not None and a > 0
             cov[i] = hit is not None
         if not cov.any():
             continue
@@ -999,7 +1004,7 @@ def _mask_covered_layers(ob, body_obj, reach=0.06, keep=0.015):
         if (~cov).any():
             d, _ = cKDTree(X[~cov]).query(X[cov])
             ci = np.nonzero(cov)[0]
-            cov[ci[d < keep]] = False
+            cov[ci[(d < keep) & ~poke[ci]]] = False   # the edge band stays, unless it pokes through
         vg = o.vertex_groups.get("bh_covered") or o.vertex_groups.new(name="bh_covered")
         vg.remove(list(range(len(X))))
         vg.add([int(i) for i in np.nonzero(cov)[0]], 1.0, "REPLACE")
