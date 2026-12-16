@@ -1,45 +1,17 @@
 {
- "dress_midi": {
-  "secs": 77.0,
-  "F008_no_seam_holes": {
-   "pass": true,
-   "value": [
-    162,
-    31,
-    53,
-    31
-   ]
-  },
+ "hoodie_relaxed": {
+  "secs": 96.0,
   "seams_closed": {
    "pass": true,
-   "value": 0.27
+   "value": 0.78
   },
   "body_penetration": {
    "pass": true,
-   "value": 0.08
-  }
- },
- "trousers_tailored": {
-  "secs": 332.9,
-  "F008_no_seam_holes": {
-   "pass": true,
-   "value": [
-    62,
-    38,
-    38
-   ]
+   "value": 0.1
   },
-  "seams_closed": {
+  "F026_hood_halves_own_side": {
    "pass": true,
-   "value": 0.27
-  },
-  "body_penetration": {
-   "pass": true,
-   "value": 0.0
-  },
-  "F002_inverted_faces": {
-   "pass": true,
-   "value": 0.13
+   "value": 0.025
   }
  }
 }

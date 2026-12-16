@@ -23,6 +23,8 @@ CASES = {
     "dress_midi": ("dress", "regular", {}, ["openings", "seams", "inside"]),
     "trousers_tailored": ("trousers", "regular", {"cut": "straight"}, ["openings", "seams", "inside", "orient"],
                           "wool_suiting"),
+    # F026: hood down lies symmetric on the back (each half stays on its own side of the CB)
+    "hoodie_relaxed": ("hoodie", "relaxed", {}, ["seams", "inside", "hood_sym"]),
 }
 EXPECTED_OPENINGS = {"tee": 4, "longsleeve": 4, "skirt": 2, "jeans": 3, "shorts": 3, "trousers": 3, "dress": 4}
 
@@ -76,6 +78,15 @@ def run(body_blend, case):
         lim = 1.18 if "sleeve_weft" in checks else 1.35
         w = [sleeve_weft(ob.data, 2), sleeve_weft(ob.data, 3)]
         check("F009_sleeve_weft_p50", max(w) <= lim, [round(x, 3) for x in w])
+    if "hood_sym" in checks:
+        dg = bpy.context.evaluated_depsgraph_get()
+        M = np.array(ob.matrix_world)
+        X = np.array([v.co[:] for v in ob.data.vertices]) @ M[:3, :3].T + M[:3, 3]
+        pid = np.array([d.value for d in ob.data.attributes["panel"].data])
+        cx = float(np.median(X[pid == 0][:, 0]))
+        hp, hn = X[pid == pid.max() - 1][:, 0] - cx, X[pid == pid.max()][:, 0] - cx
+        cross = max(-hp.min(), hn.max()) if hp.mean() > 0 else max(hp.max(), -hn.min())
+        check("F026_hood_halves_own_side", cross < 0.035, round(float(cross), 3))
     return ok, res
 
 

@@ -134,6 +134,13 @@ builds clothing, why each step exists, and the defects each step prevents. It re
 - **Colours are linear.** Navy suiting ≈ (0.02, 0.025, 0.05); a white shirt ≈ 0.6–0.7, since 0.85
   blows out in the studio.
 
+- **Hood down (F026).** Arrange the hood halves on a cone round the neck where the angle from CF
+  is `phi = pi*(x + 1.6y)/(x_crown(y) + 1.6y)`: normalising by the crown seam's position puts the
+  whole crown on the centre back so the two halves start together. A constant denominator left the
+  crowns ~10 cm apart and sewing dragged one half across the back (a shoulder flap). The back of the
+  cone hangs near-vertical (up to 82 deg) just clear of the shoulder blades. Check per-half x extents
+  after the sim: each half must stay on its own side of the CB.
+
 ## 7. Known limits / next steps
 
 - The tee sleeve head still shows a soft fold over the shoulder in A-pose. A shaped (asymmetric) cap

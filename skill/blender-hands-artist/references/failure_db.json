@@ -504,5 +504,46 @@
   "validation": "work/teeab.jpg",
   "confidence": "confirmed (A/B)",
   "status": "explained"
+ },
+ {
+  "id": "F026",
+  "symptom": "Hoodie hood (down) stands as a cowl round the neck; the front of the hood lies out over the shoulders as flaps",
+  "categories": [
+   "drafting",
+   "arrangement",
+   "hood"
+  ],
+  "root_cause": "Two compounding causes. (1) arrange_hood (down) mapped the hood onto a cone with phi ~ x + 0.6*y and a constant denominator: the face edge landed far out at the sides and the crown tip sat at phi 0.78*pi instead of the centre back, so the two halves' crown seams started ~10 cm apart; sewing dragged one half across the back (hood_P spanned x -0.10..+0.15) and the other stood up as a flap on the shoulder. (2) The back of the cone (58-72 deg) stood out like a cape.",
+  "repro": "kind=hoodie fit=relaxed, default hood_down; bench b4f A-pose and walk",
+  "failed_fixes": [
+   "Hood up, leaning backward (hood_lean=0.7) so gravity folds it: it stays up over the head",
+   "Remap phi ~ x + 1.6*y with a longer back drop: flaps gone but one half still crossed the CB (asymmetric) in the layered build"
+  ],
+  "fix": "phi = pi*(x + 1.6y)/(x_crown(y) + 1.6y): the denominator is the crown seam's x at that height, so the whole crown lands on the CB and both halves meet; drop dd = y*(0.25 + 0.95*(phi/pi)^1.2); slope 28 + 54*phi/pi deg; r0 + 3 cm*(phi/pi)^2 to clear the shoulder blades",
+  "prevention": "After any hood/collar arrangement change, measure per-panel x extents of the two halves after the sim: each half must stay on its own side of the CB (within ~2 cm). Arrange the seams of mirrored pieces so the matching edges start together.",
+  "validation": "r7/bench b4h3: hood_P x[-0.024, 0.160], hood_N x[-0.182, -0.020]; studio views show a symmetric pouch on the upper back; walk pose (pose16): hood hangs symmetric on the back, no front/shoulder flaps",
+  "confidence": "medium",
+  "status": "fixed"
+ },
+ {
+  "id": "F027",
+  "symptom": "Hoodie in walk/relaxed: shoulders read as squared 'wings' (angular peaks over the shoulder joints)",
+  "categories": [
+   "posing",
+   "skinning",
+   "shoulder"
+  ],
+  "root_cause": "Open. Not the garment: measured, the outermost hoodie point at shoulder level stands only 1.4-2.3 cm off the skin. The posed body itself has broad, flat-topped shoulders when the arms come down from the A-pose, plus a small notch on the left acromion; the garment follows that shape.",
+  "repro": "r7/bench b4h3_hoodie_joggers + posetest walk (pose16-18)",
+  "failed_fixes": [
+   "Arm goal ramped in from the shoulder (t_arm 6-16 cm): render diff 0.39/255, no visible change",
+   "Shoulder bending relief (bend x0.15 within 7-14 cm of the shoulder joints, vertex_group_bending): no visible change",
+   "Shoulder-cap arm weight x0.35 above the joint: body silhouette barely changed (side-by-side /tmp/rsh_cmp); reverted to keep the validated rig"
+  ],
+  "fix": null,
+  "prevention": "Before changing cloth for a shoulder defect, measure garment stand-off and render the body alone in the same pose",
+  "validation": "pending",
+  "confidence": "medium (cause located in the body deformation, mechanism not yet fixed)",
+  "status": "open"
  }
 ]

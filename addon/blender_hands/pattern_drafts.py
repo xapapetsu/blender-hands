@@ -251,7 +251,7 @@ def draft_hood(B, front, back, s):
     return P, N
 
 
-def arrange_hood(B, hoodP, hoodN, front, back, down=True, fold_deg=150.0):
+def arrange_hood(B, hoodP, hoodN, front, back, down=True, fold_deg=150.0, lean=0.0):
     """Hood starts as an open funnel standing off the neckline (never through the head); gravity then
     lays it down over the upper back. The neck edge is pinned onto the neckline by `attach`."""
     m = B.m
@@ -280,7 +280,8 @@ def arrange_hood(B, hoodP, hoodN, front, back, down=True, fold_deg=150.0):
             rad = base - neck_axis
             rad[:, 2] = 0
             rad /= np.linalg.norm(rad, axis=1, keepdims=True) + 1e-9
-            d = rad * 0.55 + np.array([0, 0, 1.0]) * 0.83
+            # lean > 0 tilts the funnel backward (+y is the back here) so gravity folds it onto the back
+            d = rad * 0.55 + np.array([0, 0, 1.0]) * 0.83 + np.array([0, 1.0, 0]) * lean
             d /= np.linalg.norm(d, axis=1, keepdims=True)
             # past the back neck the crown continues straight back
             over = np.maximum(x - arc[-1] * 0 - (PT.polylen(hoodP.seg("neckF")) + PT.polylen(hoodP.seg("neckB"))), 0)
@@ -292,11 +293,23 @@ def arrange_hood(B, hoodP, hoodN, front, back, down=True, fold_deg=150.0):
             # shoulder to the hood tip at the centre back; distance down the cone grows with height.
             Ln_ = PT.polylen(hoodP.seg("neckF")) + PT.polylen(hoodP.seg("neckB"))
             Hh_ = max(V[:, 1].max(), 1e-3)
-            phi = np.pi * np.clip((x + y * 0.6) / (Ln_ + Hh_ * 0.6), 0, 1)
-            dd = y * 0.8
+            # hood down: the face edges stay close round the neck (a low collar at the front and sides)
+            # and the hood body hangs behind. The old mapping (phi ~ x + 0.6 y, distance 0.8 y) laid
+            # the front of the hood over the shoulders as flaps (bench b4: front "wings").
+            # normalise by the crown's x at that height so the whole crown seam lands on the CB
+            # (phi = pi): with a constant denominator the crown tip sat at 0.78 pi, the two halves'
+            # crowns started ~10 cm apart and the sewing dragged one half across the back (b4h:
+            # hood_P spanned x -0.10..0.15, a flap stood on the other shoulder)
+            cr = np.asarray(hoodP.seg("crown"), float)
+            cr = cr[np.argsort(cr[:, 1])]
+            xc = np.interp(y, cr[:, 1], cr[:, 0], left=Ln_, right=cr[-1, 0])
+            phi = np.pi * np.clip((x + y * 1.6) / (np.maximum(xc, 1e-3) + y * 1.6), 0, 1)
+            dd = y * (0.25 + 0.95 * (phi / np.pi) ** 1.2)
             u = np.c_[sgn * np.sin(phi), -np.cos(phi)]
-            slope = np.radians(28 + 32 * (1 - np.abs(np.cos(phi))) * 0 + 30 * (phi / np.pi))
-            r0 = np.interp(phi, ang_s, rad_s) + 0.012
+            # the back part hangs nearly vertical just clear of the shoulder blades (a 72 deg cone stood
+            # out behind like a cape and the sim then dropped the halves unevenly, b4h)
+            slope = np.radians(28 + 54 * (phi / np.pi))
+            r0 = np.interp(phi, ang_s, rad_s) + 0.012 + 0.03 * (phi / np.pi) ** 2
             xy = c_xy + (r0 + dd * np.cos(slope))[:, None] * u
             zb = np.interp(phi, ang_s, z_s)
             return np.c_[xy, zb - dd * np.sin(slope)]
@@ -713,7 +726,8 @@ def make_top(kind, B, fit, fabric, color, name, p):
     if hood:
         byn = {q.name: q for q in panels}
         hP, hN = draft_hood(B, byn["front"], byn["back"], B.m["height"] / 1.65)
-        arrange_hood(B, hP, hN, byn["front"], byn["back"], down=p.get("hood_down", True))
+        arrange_hood(B, hP, hN, byn["front"], byn["back"], down=p.get("hood_down", True),
+                     lean=p.get("hood_lean", 0.0))
         panels += [hP, hN]
         seams += [("front", "neck_R", "hood_P", "neckF"), ("back", "neck_R", "hood_P", "neckB"),
                   ("front", "neck_L", "hood_N", "neckF"), ("back", "neck_L", "hood_N", "neckB"),

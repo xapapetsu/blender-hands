@@ -207,3 +207,19 @@ Rule: the product is the *skill*; a one-off render is not evidence. Every fix mu
   stiffer), seat built 1.2 m low, shoes double-skinned, parented soles, shell-edge holes, hardware
   snagging hems. Skin-tight pattern garments and shoes now follow the body rigidly/skinned.
 - Re-attribution and final results: knowledge/posing.md. 3 PASS, 4 PARTIAL, 1 FAIL (jacket).
+
+## Session 11 — item 2, hood (F026 fixed, F027 opened)
+- Root cause (measured): the hood-down cone put the crown tip at 0.78*pi instead of the centre
+  back, so the two halves' crown seams started ~10 cm apart and sewing dragged one half across the
+  back (hood_P x -0.10..+0.15) while the other stood up as a shoulder flap. Fix in
+  `arrange_hood`: phi normalised by the crown's x at each height, steeper back slope, longer drop.
+  Halves now x[-0.024, 0.160] / x[-0.182, -0.020]. Rejected: hood up + backward lean (stays up).
+- Verified: A-pose studio views (b4h3) and walk (pose16): symmetric pouch on the upper back, no
+  front flaps. New regression case `hoodie_relaxed` with check F026_hood_halves_own_side: PASS (0.025 m).
+- Still to do on the hoodie: the front reads as a crew neck; the hood's face edges should meet
+  at the CF as a shallow V (drawstring/eyelets go there in 7E).
+- F027 (open): in walk the shoulders look squared. Measured: the garment sits only 1.4-2.3 cm off
+  the skin, so this comes from the posed body's flat-topped shoulders, not the cloth. Sleeve-goal
+  ramp, shoulder bending relief and a shoulder-cap weight change all had no visible effect and
+  were reverted (the validated rig stays as it is).
+- Sheet: docs/round7/r7_hood_fix.jpg. Next: item 3, leather jacket in poses.
