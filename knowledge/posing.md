@@ -94,17 +94,27 @@ wrong pose, so the garment was being judged on an impossible motion.
 
 | test | first verdict | now | remaining cause (all clothing-side) |
 |---|---|---|---|
-| tee+jeans walk | partial | PARTIAL | tee hem crumples/rags where it meets the skinned jeans at the waistband |
-| tee+jeans arm raise | fail | PARTIAL | tee rides up correctly, waistband covered; same hem crumpling, small specks at the hem |
-| tee+jeans crouch | fail | PARTIAL | jeans PASS (cover knees and seat, folds); tee hem ragged at the back |
+| tee+jeans walk | partial | PASS | (after the hem fix below) |
+| tee+jeans arm raise | fail | PASS | tee rides up, hem stays clean over the waistband |
+| tee+jeans crouch | fail | PASS | jeans cover knees and seat; tee drapes over the seat |
 | dress walk | promising | PASS | - |
 | dress sit | incomplete | PASS | (seat) dress lies over the lap and seat, hem falls over the knees |
 | athletic crouch | fail | PASS | small heel tab sticks out of one shoe |
 | hoodie+joggers walk | partial | PARTIAL | hood stands as a cowl with front flaps (also in the A-pose build) |
 | jacket+shirt+jeans arm raise | fail | FAIL | stiff leather sleeves ride up and crumple; shirt sleeves show; 3 cloth layers |
 
-Of the 4 first-pass FAILs: 1 now passes (athletic), 2 became partial (tee+jeans arm raise and crouch),
-1 still fails (leather jacket). Both earlier "incomplete/promising" dress tests pass.
+Now 6 PASS, 1 PARTIAL (hoodie: the hood is a build defect), 1 FAIL (leather jacket).
+
+**Tee hem fix (cloth-on-cloth layering in poses).** Three causes, each confirmed by a close-up and
+the jeans-through-tee measurement (layercheck.py: 25 % of the covered jeans poked through -> clean):
+1. The collision margins (3 + 3 mm) exceeded the as-built layer clearance (~2-3 mm). Frame 1 shoved
+   the hem off the jeans into ridges. Margins are now 1.8 mm on the cloth and 1.5 mm + half the
+   cloth thickness on the collider.
+2. The inner garment collided AFTER its Solidify. The outer cloth saw both faces of the denim and was
+   pushed inward through it. Colliders now sit on the mid-surface (before Solidify).
+3. Rest-pose layer culling exposed holes as the hem moved. Culling now leaves 6 cm around the outer
+   garment's open edges (`edge_keep`), and outer layers are pre-lifted 4.2 mm off the layers under
+   them before the pose sim.
 
 Lesson: validate the skeleton (rig_audit.py, pose_validate.py) BEFORE judging garment physics.
 Every one of the 8 first-pass tests had a skeletal component.
