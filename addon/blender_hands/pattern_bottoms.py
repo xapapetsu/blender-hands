@@ -294,7 +294,9 @@ def make_trousers(kind, B, fit, fabric, color, name, p):
     PD._mark_seams(ob, data, fams)
     col = PD._proxy_collider(B, tops=False, crotch=True)
     mech = PT.mech_of(fabric, tight=cut in ("skinny", "compression"))
-    crease = p.get("crease", kind == "trousers" and fabric not in ("denim", "stretch_denim") and not stretchy)
+    # pressed crease only on wovens for tailoring (not denim, not knits: fleece sweatpants have none)
+    crease = p.get("crease", kind == "trousers" and not stretchy and fabric in (
+        "twill", "chino_twill", "wool_suiting", "wool", "linen", "poplin", "cotton_poplin", "polyester"))
     bend_group = None
     if crease:
         # pressed crease = a stiff strip on the grain line: keeps the built (straight) line, so the

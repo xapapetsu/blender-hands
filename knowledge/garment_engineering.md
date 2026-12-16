@@ -102,7 +102,39 @@ builds clothing, why each step exists, and the defects each step prevents. It re
 4. After welding, `_resolve_layers` ray-casts against every evaluated worn part and feathers the push
    (4 cm above an obstacle, 2 cm below).
 
-## 6. Known limits / next steps
+5. **Outer / stiff garments (jackets): "push" layering (F022).** Never sew a stiff textile while it is
+   sandwiched between the body and a stand-in: the seams cannot close and it crumples. Instead
+   (default for `kind="jacket"`, or `params.layer_collide=False`):
+   - arrange and sew on the **bare body** (not the layered hulls: those widen the starting seam gaps),
+     against a body collider thickened by `layer_gap` (5 mm);
+   - `CL._conform_under` presses the worn layers in under the new garment along the body normal
+     (once after welding, once against the final solidified + subdivided surface, since subdivision
+     pulls coarse tubes inward);
+   - `_resolve_layers` lifts the outer layer with a stiffness-scaled feather (`_layer_span`: knit 1 →
+     leather 2.5) so it bridges the shirt's folds instead of copying them as lumps;
+   - `CL._mask_covered_layers` hides fully covered inner faces with a non-destructive `LayerCull`
+     Mask modifier (a 1.5 cm band stays visible at every outer edge, unless it pokes through).
+     Sewn-on bands are sheets (have Solidify) and are culled too; buttons and rivets are not.
+   - Check with a material-ID render (one flat colour per garment): any inner colour inside the outer
+     silhouette is a poke-through.
+6. Worn sleeves are tagged as arm in `Body.add_layers`; otherwise a shirt's sleeves hanging beside
+   the hips enter the torso hulls (+22 cm "waist girth").
+
+## 6. Drafting additions from round 7
+
+- **Flared skirts and dresses:** square the hem to the side seam (raise the side corner by the side
+  seam's excess length). A straight hem on a flared panel drops at the sides and curls into a bell.
+- **Strapped bodices:** the neckline starts at the strap's inner edge (`nw = sw - strap_w`).
+- **Tailored trousers:** taper the outseam inward below the hip (`thigh_taper`: straight 0.3,
+  relaxed 0.2; never for shorts). A pressed crease is a stiff bending strip on the grain line before
+  the sim (bend group `crease` ×15), plus a post-drape ridge and a shader line. The cloth solver cannot
+  hold a pressed fold any other way. Woven tailoring fabrics only (no denim, no knits).
+- **Shirt collars:** the stand is an annular sector whose top edge is ~3 cm shorter than the neckline;
+  a rectangular stand opens into a cowl. The leaf's neck edge matches the shorter stand top.
+- **Colours are linear.** Navy suiting ≈ (0.02, 0.025, 0.05); a white shirt ≈ 0.6–0.7, since 0.85
+  blows out in the studio.
+
+## 7. Known limits / next steps
 
 - The tee sleeve head still shows a soft fold over the shoulder in A-pose. A shaped (asymmetric) cap
   front/back and posing the arm down before sewing are the next fixes.
