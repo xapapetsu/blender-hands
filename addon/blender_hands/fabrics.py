@@ -25,6 +25,8 @@ FABRICS = {
     # full specular, smooth noise 'micro') rendered as vinyl/latex ("painted on", audit #10).
     "spandex": {"color": (0.03, 0.03, 0.035), "rough": 0.7, "spec": 0.3, "sheen": 0.2, "sheen_rough": 0.45,
                 "structure": "knit", "pitch": 0.00055, "knit_depth": 0.35, "stretch_white": 0.09,
+                # "compress_wrinkle": opt-in only -- shader ripples read as rib stripes or not at all at
+                # full-body scale (E003); joint wrinkles need posed geometry
                 "thickness": 0.0006, "cloth": {"mass": 0.12, "tension": 6, "shear": 3, "bending": 0.05}},
     "swim": {"color": (0.08, 0.12, 0.35), "rough": 0.66, "spec": 0.32, "sheen": 0.45, "sheen_rough": 0.45,
              "structure": "knit", "pitch": 0.0005, "knit_depth": 0.3, "stretch_white": 0.14, "thickness": 0.0007,
@@ -160,9 +162,7 @@ def make_fabric(name, kind, color=None, features=None, overrides=None):
     b.inputs["Sheen Roughness"].default_value = spec.get("sheen_rough", 0.4)
     if spec.get("coat"):
         b.inputs["Coat Weight"].default_value = spec["coat"]
-        if "coat_rough" in spec:
-            b.inputs["Coat Roughness"].default_value = spec["coat_rough"]
-        b.inputs["Coat Roughness"].default_value = 0.25
+        b.inputs["Coat Roughness"].default_value = spec.get("coat_rough", 0.25)
     grain = bool(feats.get("grain"))
     if grain:
         uvn = g.node("ShaderNodeUVMap", uv_map="grain")
@@ -343,6 +343,32 @@ def make_fabric(name, kind, color=None, features=None, overrides=None):
         if fine_h is not None:
             L.new(bump.outputs["Normal"], cb.inputs["Normal"])
         L.new(cb.outputs["Normal"], b.inputs["Normal"])
+    if spec.get("compress_wrinkle") and grain:
+        # compression knits wrinkle where the body folds them (hip crease, back of knee, inner elbow,
+        # waist under the band): fine ripples across the limb (along the grain v), only in concave
+        # regions. A shell drape has no buckling of its own, so without this the cloth read painted on.
+        wv = g.node("ShaderNodeTexWave", wave_type="BANDS", bands_direction="Y")
+        wv.inputs["Scale"].default_value = WAVE_K / spec.get("wrinkle_pitch", 0.006)
+        wv.inputs["Distortion"].default_value = 6.0
+        wv.inputs["Detail"].default_value = 1.5
+        L.new(mapped(1, 1), wv.inputs["Vector"])
+        # convex is a small-scale measure: p1 ~ -0.04 on fitted shells (concave folds of the body)
+        conc = g.maprange(g.attr("convex"), *spec.get("wrinkle_range", (-0.01, -0.04)), 0.0, 1.0, smooth=True)
+        # break the bands into short, separate ripples (uniform bands read as a rib knit stripe)
+        nz = g.node("ShaderNodeTexNoise")
+        nz.inputs["Scale"].default_value = 1.0 / 0.025
+        nz.inputs["Detail"].default_value = 2.0
+        L.new(mapped(1, 2.5), nz.inputs["Vector"])
+        patch = g.maprange(nz.outputs["Fac"], 0.5, 0.68, 0.0, 1.0, smooth=True)
+        hgt = g.math("MULTIPLY", g.math("MULTIPLY", wv.outputs["Fac"], conc), patch)
+        wb = g.node("ShaderNodeBump")
+        wb.inputs["Strength"].default_value = spec["compress_wrinkle"]
+        wb.inputs["Distance"].default_value = 0.0012
+        L.new(hgt, wb.inputs["Height"])
+        prev = b.inputs["Normal"].links[0].from_socket if b.inputs["Normal"].links else None
+        if prev is not None:
+            L.new(prev, wb.inputs["Normal"])
+        L.new(wb.outputs["Normal"], b.inputs["Normal"])
     if spec.get("alpha") and st != "lace":
         lw = g.node("ShaderNodeLayerWeight")
         lw.inputs["Blend"].default_value = 0.35

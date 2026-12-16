@@ -19,8 +19,12 @@ CASES = {
     # loose wovens on the calibrated library (stiff -> high solver quality path, F017)
     "shorts_relaxed": ("shorts", "regular", {"h": 0.011}, ["openings", "seams", "inside", "orient"]),
     "trousers_wide": ("trousers", "regular", {"h": 0.012, "cut": "wide"}, ["openings", "seams", "inside", "orient"]),
+    # round 7: dress (straps + squared flared hem), tailored wool trousers (crease strip, thigh taper)
+    "dress_midi": ("dress", "regular", {}, ["openings", "seams", "inside"]),
+    "trousers_tailored": ("trousers", "regular", {"cut": "straight"}, ["openings", "seams", "inside", "orient"],
+                          "wool_suiting"),
 }
-EXPECTED_OPENINGS = {"tee": 4, "longsleeve": 4, "skirt": 2, "jeans": 3, "shorts": 3, "trousers": 3}
+EXPECTED_OPENINGS = {"tee": 4, "longsleeve": 4, "skirt": 2, "jeans": 3, "shorts": 3, "trousers": 3, "dress": 4}
 
 
 def sleeve_weft(me, k):
@@ -41,11 +45,15 @@ def sleeve_weft(me, k):
 
 
 def run(body_blend, case):
-    kind, fit, params, checks = CASES[case]
-    bpy.ops.wm.open_mainfile(filepath=body_blend)
+    kind, fit, params, checks = CASES[case][:4]
+    fabric = CASES[case][4] if len(CASES[case]) > 4 else None
+    bpy.ops.wm.open_mainfile(filepath=body_blend, load_ui=False, use_scripts=False)
     from blender_hands import ops
     t = time.time()
-    r = ops.dispatch("pattern_garment", {"body": "Head", "kind": kind, "fit": fit, "params": params})
+    args_ = {"body": "Head", "kind": kind, "fit": fit, "params": params}
+    if fabric:
+        args_["fabric"] = fabric
+    r = ops.dispatch("pattern_garment", args_)
     ob = bpy.data.objects[r["object"]]
     aud = ops.dispatch("garment_audit", {"garment": ob.name, "body": "Head", "self_isect": False})
     res, ok = {"secs": round(time.time() - t, 1)}, True
