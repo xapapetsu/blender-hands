@@ -350,6 +350,10 @@ def make_trousers(kind, B, fit, fabric, color, name, p):
                   ("cuff_R", cw_, 0.0012, mech[7] * 2.4, "rib", (0.004,))]
         hem = (0.004, "single")
     finfo, X, hd = PD._finish(ob, B, data, fabric, shader, color, name, fams, hem, bands, extra_feats=extra, mech=mech)
+    import json as _json
+    # the exact drape mechanics (tight cuts use real mass + low bending): pose_test must reuse them
+    ob["bh_mech"] = _json.dumps([float(x) if isinstance(x, (int, float, np.floating)) else x for x in mech])
+    ob["bh_spec"] = _json.dumps({"kind": kind, "cut": cut, "fabric": fabric})
     # topstitched construction lines from pattern space
     mat = ob.data.materials[0]
     if fabric in ("denim", "stretch_denim"):

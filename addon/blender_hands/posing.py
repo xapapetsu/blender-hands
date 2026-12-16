@@ -26,24 +26,57 @@ RIG = "BH_Rig"
 
 # target poses: bone -> (axis in body space, degrees). Axes: x = body left/right, y = front/back,
 # z = up. Sign conventions are resolved per side in _pose_rotations (mirror for R).
+# target poses: bone -> list of (motion, degrees), composed in order, relative to the parent.
+# Motions: flex/knee/ankle/bend (sagittal), swing (arm forward/back), abduct (arm out/up; negative
+# brings the A-pose arm down to the side), elbow, twist (about vertical).
+# Round-7 rig review ("bad rigging"): the first poses kept the A-pose arms, lifted the front foot
+# off the floor (a kick, not a step) and had no counter-motion. These are contact poses with the
+# arms down, feet planted, and the opposite arm swinging.
+# "aim": point the bone at a body-space direction (out, forward, up) from wherever its rest pose
+# has it. This body's A-pose arms point 53 % forward, so a fixed adduction left them reaching
+# forward (rig audit); aiming is independent of the rest pose.
+ARMS_DOWN = [("aim", (0.2, 0.06, -1.0))]
+FORE_DOWN = [("aim", (0.1, 0.22, -1.0))]          # the rest pose has ~50 deg of elbow bend
 POSES = {
     "a_pose": {},
-    "walk": {"thigh_L": ("flex", 28), "shin_L": ("knee", 12), "thigh_R": ("flex", -14), "shin_R": ("knee", 35),
-             "upper_arm_L": ("swing", -18), "upper_arm_R": ("swing", 20), "forearm_L": ("elbow", 15),
-             "forearm_R": ("elbow", 20)},
-    "arm_raise": {"upper_arm_L": ("abduct", 70), "upper_arm_R": ("abduct", 70), "forearm_L": ("elbow", 10),
-                  "forearm_R": ("elbow", 10)},
-    "reach": {"upper_arm_R": ("swing", 85), "forearm_R": ("elbow", 10), "spine": ("twist", 10)},
-    "sit": {"thigh_L": ("flex", 80), "thigh_R": ("flex", 80), "shin_L": ("knee", 80), "shin_R": ("knee", 80)},
-    "crouch": {"thigh_L": ("flex", 75), "thigh_R": ("flex", 75), "shin_L": ("knee", 95),
-               "shin_R": ("knee", 95), "spine": ("bend", 15), "foot_L": ("ankle", 20), "foot_R": ("ankle", 20)},
+    "relaxed": {"upper_arm_L": ARMS_DOWN, "upper_arm_R": ARMS_DOWN,
+                "forearm_L": FORE_DOWN, "forearm_R": FORE_DOWN},
+    "walk": {"thigh_L": [("flex", 20)], "shin_L": [("knee", 4)], "foot_L": [("ankle", -8)],
+             "thigh_R": [("flex", -16)], "shin_R": [("knee", 14)], "foot_R": [("ankle", 18)],
+             "upper_arm_L": ARMS_DOWN + [("swing", -16)], "upper_arm_R": ARMS_DOWN + [("swing", 18)],
+             "forearm_L": [("aim", (0.08, 0.15, -1.0))], "forearm_R": [("aim", (0.08, 0.45, -1.0))],
+             "pelvis": [("twist", 5)], "chest": [("twist", -7)]},
+    "arm_raise": {"upper_arm_L": [("aim", (1.0, 0.12, 0.45))], "upper_arm_R": [("aim", (1.0, 0.12, 0.45))],
+                  "forearm_L": [("aim", (1.0, 0.18, 0.6))], "forearm_R": [("aim", (1.0, 0.18, 0.6))]},
+    "reach": {"upper_arm_R": [("aim", (0.12, 1.0, 0.05))], "forearm_R": [("aim", (0.05, 1.0, 0.08))],
+              "upper_arm_L": ARMS_DOWN, "forearm_L": FORE_DOWN, "chest": [("twist", 12)],
+              "spine": [("bend", 6)]},
+    "sit": {"thigh_L": [("flex", 86)], "thigh_R": [("flex", 86)], "shin_L": [("knee", 86)],
+            "shin_R": [("knee", 86)], "upper_arm_L": ARMS_DOWN + [("swing", 18)],
+            "upper_arm_R": ARMS_DOWN + [("swing", 18)], "forearm_L": [("aim", (0.0, 1.0, -0.35))],
+            "forearm_R": [("aim", (0.0, 1.0, -0.35))], "spine": [("bend", 4)]},
+    "crouch": {"thigh_L": [("flex", 95)], "thigh_R": [("flex", 95)], "shin_L": [("knee", 118)],
+               "shin_R": [("knee", 118)], "foot_L": [("ankle", 23)], "foot_R": [("ankle", 23)],
+               "spine": [("bend", 22)], "chest": [("bend", 10)],
+               "upper_arm_L": [("aim", (0.2, 0.75, -0.6))], "upper_arm_R": [("aim", (0.2, 0.75, -0.6))],
+               "forearm_L": [("aim", (0.0, 1.0, 0.0))], "forearm_R": [("aim", (0.0, 1.0, 0.0))]},
 }
 
 
 def _body_pts(body_obj):
-    with CL._NoMask(body_obj):
-        P = CL._world_verts(body_obj)
-        m = CL.measure_body(P)
+    # always measure the REST body: with the armature live, a posed body (arms raised) broke
+    # measure_body and silently skewed every landmark-based step after posing
+    am = body_obj.modifiers.get("BH_Armature")
+    was = am.show_viewport if am else None
+    if am:
+        am.show_viewport = False
+    try:
+        with CL._NoMask(body_obj):
+            P = CL._world_verts(body_obj)
+            m = CL.measure_body(P)
+    finally:
+        if am:
+            am.show_viewport = was
     is_arm, t_arm = CL.arm_param(P, m)
     return P, m, is_arm, t_arm
 
@@ -82,9 +115,42 @@ def _joints(P, m, is_arm):
         J[f"hip_{k}"] = np.array([hipj[0], hipj[1], m["crotch"] + 0.07])
         J[f"knee_{k}"] = slice_c(m["knee"], sd)
         J[f"ankle_{k}"] = slice_c(m["ankle"] - 0.04, sd)
-        ft = slice_c(m["floor"] + 0.015, sd)
-        J[f"toe_{k}"] = np.array([J[f"ankle_{k}"][0], ft[1] + (ft[1] - J[f"ankle_{k}"][1]) * 0.8, m["floor"] + 0.02])
+        # toe joint = ball of the foot: 70 % of the way from the ankle to the toe tip, at sole height
+        sole = P[(P[:, 2] < m["floor"] + 0.03) & (np.sign(P[:, 0] - cx) == sd)]
+        if len(sole):
+            ay = J[f"ankle_{k}"][1]
+            tip = sole[np.argmax(np.abs(sole[:, 1] - ay))]
+            J[f"toe_{k}"] = np.array([J[f"ankle_{k}"][0] + 0.7 * (tip[0] - J[f"ankle_{k}"][0]),
+                                      ay + 0.7 * (tip[1] - ay), m["floor"] + 0.025])
+        else:
+            J[f"toe_{k}"] = J[f"ankle_{k}"] + np.array([0, 0.0, -0.05])
     return J
+
+
+def _facing(P, m, J, body_obj=None):
+    """+1 if the body faces +y, -1 if it faces -y. Primary: the toes reach forward of the ankles.
+    Cross-check: the eyes sit in the front half of the head. (Rig audit: the earlier test used
+    measure_body's front_y_bust, which is a distance, not a signed position -> +1 on a body facing
+    -y, which mirrored every sagittal motion: hips flexed backward, knees bent forward, elbows
+    hyperextended.)"""
+    feet = P[P[:, 2] < m["floor"] + 0.02]
+    ank = P[np.abs(P[:, 2] - (m["ankle"] - 0.04)) < 0.01]
+    toe_dir = 0.0
+    if len(feet) and len(ank):
+        ext = feet[:, 1]
+        # the far end of the foot from the ankle is the toe tip
+        lo, hi = ext.min() - ank[:, 1].mean(), ext.max() - ank[:, 1].mean()
+        toe_dir = -1.0 if abs(lo) > abs(hi) else 1.0
+    eye_dir = 0.0
+    eyes = [o for o in bpy.data.objects if o.type == "MESH" and o.name.lower().startswith("eye")]
+    if eyes:
+        E = np.array([e.matrix_world @ v.co for e in eyes for v in e.data.vertices])
+        head = P[P[:, 2] > m["neck"] + 0.04]
+        eye_dir = float(np.sign(E[:, 1].mean() - head[:, 1].mean()))
+    if toe_dir and eye_dir and toe_dir != eye_dir:
+        print("[posing] facing: toes and eyes disagree; using the eyes")
+        return eye_dir
+    return toe_dir or eye_dir or 1.0
 
 
 BONES = [  # name, head joint, tail joint, parent
@@ -121,18 +187,30 @@ def _weights(P, m, is_arm, t_arm, J):
     w_pelvis = 1 - w_spine - w_chest - w_neck - w_head
     for n, w in (("head", w_head), ("neck", w_neck), ("chest", w_chest), ("spine", w_spine), ("pelvis", w_pelvis)):
         W[:, ix[n]] = np.where(torso, np.clip(w, 0, 1), 0)
-    # legs: below the crotch blend from pelvis into the thigh, then knee and ankle
+    # legs (rig audit: height bands left the top 12 cm of the thigh half on the pelvis, which bulged
+    # into a blob at 85-95 deg of hip flexion). Now measured ALONG each leg bone, with an asymmetric
+    # hip blend: short in front (the groin creases), longer behind (the buttock stretches over the
+    # hip), and a soft left/right split across the crotch.
+    front_v = np.array([0.0, float(np.sign(J["toe_L"][1] - J["ankle_L"][1]) or -1.0), 0.0])
     for sd, k in ((1, "L"), (-1, "R")):
-        leg = torso & (side == sd)
-        g_leg = 1 - _smooth((z - (m["crotch"] - 0.04)) / 0.12)          # 0 above crotch+0.08, 1 below
-        zk, za = J[f"knee_{k}"][2], J[f"ankle_{k}"][2]
-        w_foot = 1 - _smooth((z - (za - 0.03)) / 0.05)
-        w_shin = (1 - _smooth((z - (zk - 0.04)) / 0.08)) * (1 - w_foot)
+        hp, kn, an = J[f"hip_{k}"], J[f"knee_{k}"], J[f"ankle_{k}"]
+        d_t = (kn - hp) / np.linalg.norm(kn - hp)
+        d_s = (an - kn) / np.linalg.norm(an - kn)
+        s_h = (P - hp) @ d_t                                  # metres down the thigh from the hip joint
+        in_front = (P - hp) @ front_v > 0
+        g_front = _smooth((s_h + 0.035) / 0.06)
+        g_back = _smooth((s_h + 0.005) / 0.13)
+        g_leg = np.where(in_front, g_front, g_back)
+        xr = (P[:, 0] - cx) * sd                              # >0 on this leg's side
+        g_side = _smooth(xr / 0.03 + 0.5)
+        g_leg = g_leg * g_side * (z < m["waist"])
+        s_k = (P - kn) @ d_s                                  # metres down the shin from the knee
+        w_foot = 1 - _smooth((z - (an[2] - 0.02)) / 0.045)
+        w_shin = _smooth((s_k + 0.035) / 0.07) * (1 - w_foot)
         w_thigh = 1 - w_shin - w_foot
+        leg = torso
         for n, w in ((f"thigh_{k}", w_thigh), (f"shin_{k}", w_shin), (f"foot_{k}", w_foot)):
             W[:, ix[n]] += np.where(leg, w * g_leg, 0)
-        W[leg] *= 1.0
-        # take the leg share out of the torso bones
         for n in ("pelvis", "spine", "chest", "neck", "head"):
             W[:, ix[n]] = np.where(leg, W[:, ix[n]] * (1 - g_leg), W[:, ix[n]])
     # arms: arc parameter along the arm
@@ -156,12 +234,6 @@ def _weights(P, m, is_arm, t_arm, J):
         w_s = np.where(near, 0.6 * (1 - _smooth((d - 0.02) / 0.07)), 0.0)
         W[:, ix[f"upper_arm_{k}"]] += w_s
         W[:, ix["chest"]] *= 1 - 0.5 * w_s
-    # hip: torso verts below the waist near the hip joint share the thigh (smooth buttock/groin)
-    for sd, k in ((1, "L"), (-1, "R")):
-        d = np.linalg.norm(P - J[f"hip_{k}"], axis=1)
-        near = (~is_arm) & (side == sd) & (z > m["crotch"] - 0.02) & (z < m["waist"])
-        w_h = np.where(near, 0.5 * (1 - _smooth((d - 0.03) / 0.10)), 0.0)
-        W[:, ix[f"thigh_{k}"]] += w_h
     W = np.clip(W, 0, None)
     s = W.sum(1, keepdims=True)
     W = np.where(s > 1e-6, W / np.maximum(s, 1e-9), 0)
@@ -185,9 +257,7 @@ def rig_body(body="Head"):
     body_obj = _obj(body)
     P, m, is_arm, t_arm = _body_pts(body_obj)
     J = _joints(P, m, is_arm)
-    # facing direction: the bust's front surface vs the chest joint (the toe/ankle slice test picked
-    # the wrong sign: thighs flexed backward, rig test 1)
-    front = float(np.sign(m["front_y_bust"] - J["chest"][1]) or 1.0)
+    front = _facing(P, m, J, body_obj)
     old = bpy.data.objects.get(RIG)
     if old:
         bpy.data.objects.remove(old)
@@ -212,7 +282,8 @@ def rig_body(body="Head"):
     _assign_groups(body_obj, W)
     md = body_obj.modifiers.get("BH_Armature") or body_obj.modifiers.new("BH_Armature", "ARMATURE")
     md.object = rig
-    md.use_deform_preserve_volume = True       # dual quaternion: no candy-wrapper at shoulders/hips
+    import os as _os
+    md.use_deform_preserve_volume = _os.environ.get("BH_DQ", "1") == "1"
     # armature first (before masks / subdivision)
     body_obj.modifiers.move(body_obj.modifiers.find("BH_Armature"), 0)
     rig["bh_joints"] = {k: list(map(float, v)) for k, v in J.items()}
@@ -225,8 +296,12 @@ def _axis(name, kind, front):
     axis X; with the body facing +y, +angle about +X swings a down-pointing limb forward."""
     sd = 1 if name.endswith("_L") else -1
     X, Y, Z = Vector((1, 0, 0)), Vector((0, 1, 0)), Vector((0, 0, 1))
-    if kind in ("flex", "swing", "elbow", "bend"):
+    # a +angle about +X swings a DOWN-pointing bone toward +y and an UP-pointing bone toward -y:
+    # limb flexion (thigh, arm, forearm) and trunk flexion (spine/chest bend) need opposite signs
+    if kind in ("flex", "swing", "elbow"):
         return X, front
+    if kind == "bend":
+        return X, -front
     if kind in ("knee",):
         return X, -front
     if kind == "ankle":
@@ -250,18 +325,38 @@ def pose_rig(pose="walk", frame=30, rest_frame=1):
         pb.rotation_quaternion = (1, 0, 0, 0)
         pb.keyframe_insert("rotation_quaternion", frame=rest_frame)
     front = float(rig.get("bh_front_sign", 1.0))
-    for bn, (kind, deg) in spec.items():
+    from mathutils import Quaternion
+    # process parent-first, tracking each bone's world (rest-frame) rotation Dw. A motion about a
+    # rest-frame axis is relative to the parent; an "aim" is absolute: rel = Dw_p^-1 R(Dw_p u -> t) Dw_p
+    Dw = {}
+    for bn, _h, _t, par in BONES:
+        motions = spec.get(bn, [])
+        if isinstance(motions, tuple):
+            motions = [motions]
+        Dp = Dw.get(par, Quaternion()) if par else Quaternion()
         pb = rig.pose.bones[bn]
-        ax, sgn = _axis(bn, kind, front)
-        ang = math.radians(deg) * sgn
-        # world (armature space) axis -> bone local: q_local = R_bone^-1 * q_axis * R_bone
-        # pose rotations are in the bone's rest frame; parent rotations are not composed here, so
-        # world axes stay correct for one rotated bone per chain link in the rest orientation
-        Rb = pb.bone.matrix_local.to_3x3()
-        ax_local = (Rb.inverted() @ ax).normalized()
-        from mathutils import Quaternion
-        pb.rotation_quaternion = Quaternion(ax_local, ang)
-        pb.keyframe_insert("rotation_quaternion", frame=frame)
+        rel = Quaternion()
+        for kind, deg in motions:
+            if kind == "aim":
+                sd_ = 1.0 if bn.endswith("_L") else -1.0 if bn.endswith("_R") else 0.0
+                tgt = Vector((deg[0] * sd_, deg[1] * front, deg[2])).normalized()
+                u = (pb.bone.tail_local - pb.bone.head_local).normalized()
+                cur = (Dp @ rel) @ u                      # where the bone points now
+                rel = Dp.inverted() @ cur.rotation_difference(tgt) @ (Dp @ rel)
+                continue
+            ax, sgn = _axis(bn, kind, front)
+            if kind == "elbow" and pb.parent:
+                u = (pb.parent.bone.tail_local - pb.parent.bone.head_local).normalized()
+                f = Vector((0, front, 0))
+                ax = u.cross(f).normalized()
+                v = pb.bone.tail_local - pb.bone.head_local
+                sgn = 1.0 if ((Quaternion(ax, 0.1) @ v) - v).dot(f) > 0 else -1.0
+            rel = Quaternion(ax, math.radians(deg) * sgn) @ rel
+        Dw[bn] = Dp @ rel
+        if bn in spec:
+            Rb = pb.bone.matrix_local.to_3x3().to_quaternion()
+            pb.rotation_quaternion = Rb.inverted() @ rel @ Rb
+            pb.keyframe_insert("rotation_quaternion", frame=frame)
     bpy.ops.object.mode_set(mode="OBJECT")
     return {"pose": pose, "bones": list(spec)}
 
@@ -282,9 +377,11 @@ def _ground(rig, body_obj, m, frame):
         return 0.0
     pb = rig.pose.bones["pelvis"]
     R = pb.bone.matrix_local.to_3x3()
+    cur = pb.location.copy()                # keyed offset at this frame (re-grounding accumulates)
     pb.location = (0, 0, 0)
     pb.keyframe_insert("location", frame=1)
-    pb.location = R.inverted() @ Vector((0, 0, dz))
+    sc.frame_set(frame)
+    pb.location = cur + R.inverted() @ Vector((0, 0, dz))
     pb.keyframe_insert("location", frame=frame)
     sc.frame_set(1)
     return dz
@@ -307,12 +404,31 @@ def _remask_shells(body_obj, shells, reach=0.006):
         bm.from_mesh(me_t)
         bpy.data.meshes.remove(me_t)
     tree = BVHTree.FromBMesh(bm)
+    # shell boundary (open edges): skin within 12 mm of an edge stays visible, or the mask cut
+    # jagged holes along the bra and waistband edges (athletic crouch)
+    # (open edges of the BASE meshes: the solidified evaluated shell has no open edges at all)
+    bl = []
+    for o in shells:
+        Mo = o.matrix_world
+        cnt = {}
+        for poly in o.data.polygons:
+            for ek in poly.edge_keys:
+                cnt[ek] = cnt.get(ek, 0) + 1
+        for (a_, b_), c_ in cnt.items():
+            if c_ == 1:
+                bl.append(((Mo @ o.data.vertices[a_].co) + (Mo @ o.data.vertices[b_].co))[:])
+    bnd = np.array(bl) * 0.5 if bl else np.zeros((0, 3))
     bm.free()
+    from scipy.spatial import cKDTree
+    btree = cKDTree(bnd) if len(bnd) else None
     Mw = body_obj.matrix_world
     cov = []
     for v in body_obj.data.vertices:
-        loc, nrm, idx, d = tree.find_nearest(Mw @ v.co, reach)
+        pw = Mw @ v.co
+        loc, nrm, idx, d = tree.find_nearest(pw, reach)
         if loc is not None:
+            if btree is not None and btree.query(pw[:])[0] < 0.012:
+                continue
             cov.append(v.index)
     vg = body_obj.vertex_groups.get("bh_shell_cover") or body_obj.vertex_groups.new(name="bh_shell_cover")
     vg.remove(list(range(len(body_obj.data.vertices))))
@@ -321,6 +437,116 @@ def _remask_shells(body_obj, shells, reach=0.006):
     mk.vertex_group = "bh_shell_cover"
     mk.invert_vertex_group = True
     return len(cov)
+
+
+def _foot_lows(rig, body_obj, frame):
+    sc = bpy.context.scene
+    sc.frame_set(frame)
+    dg = bpy.context.evaluated_depsgraph_get()
+    ev = body_obj.evaluated_get(dg)
+    me = ev.to_mesh()
+    M = np.array(body_obj.matrix_world)
+    P = np.array([v.co[:] for v in me.vertices]) @ M[:3, :3].T + M[:3, 3]
+    ev.to_mesh_clear()
+    out = {}
+    for k in "LR":
+        a = np.array(rig.pose.bones[f"foot_{k}"].head)
+        sel = (np.linalg.norm(P - a, axis=1) < 0.16) & (P[:, 2] < a[2] + 0.02)
+        out[k] = float(P[sel, 2].min()) if sel.any() else None
+    return out
+
+
+def _contact_solve(rig, body_obj, m, frame, tol=0.004, iters=3):
+    """Per-leg ground contact: a foot that floats above the floor after pelvis grounding (this body's
+    legs differ by 1-2 cm in deep flexion; the walk's front heel floated 12 mm) gets a small thigh
+    rotation that brings it down, solved by a secant step on the measured foot height."""
+    from mathutils import Quaternion
+    front = float(rig.get("bh_front_sign", 1.0))
+    fixes = {}
+    for k in "LR":
+        pb = rig.pose.bones[f"thigh_{k}"]
+        Rb = pb.bone.matrix_local.to_3x3().to_quaternion()
+        total = 0.0
+        for _ in range(iters):
+            z0 = _foot_lows(rig, body_obj, frame)[k]
+            dz = z0 - m["floor"]
+            if z0 is None or dz <= tol:
+                break
+            # probe: +1.5 deg of flexion, measure the change in foot height
+            q0 = pb.rotation_quaternion.copy()
+            probe = math.radians(1.5)
+            for sgn in (1.0, -1.0):
+                dq = Rb.inverted() @ Quaternion(Vector((1, 0, 0)), probe * front * sgn) @ Rb
+                pb.rotation_quaternion = q0 @ dq
+                pb.keyframe_insert("rotation_quaternion", frame=frame)
+                z1 = _foot_lows(rig, body_obj, frame)[k]
+                if z1 < z0:
+                    break
+            slope = (z1 - z0) / probe
+            if slope >= -1e-4:
+                pb.rotation_quaternion = q0
+                pb.keyframe_insert("rotation_quaternion", frame=frame)
+                break
+            step = float(np.clip(-dz / slope, 0, math.radians(8)))
+            dq = Rb.inverted() @ Quaternion(Vector((1, 0, 0)), step * front * sgn) @ Rb
+            pb.rotation_quaternion = q0 @ dq
+            pb.keyframe_insert("rotation_quaternion", frame=frame)
+            total += math.degrees(step) * sgn
+        fixes[k] = round(total, 2)
+    # contact may now be below the floor on the other foot: re-ground
+    _ground(rig, body_obj, m, frame)
+    return fixes
+
+
+def _make_seat(rig, body_obj, m, frame):
+    """A stool under the seated body: top just under the posed thighs/buttocks, rising from below the
+    floor during the pose ramp (a static seat would cut through the standing legs at frame 1).
+    Without it a seated garment hangs from the lap into empty space (pose test: dress sit)."""
+    sc = bpy.context.scene
+    sc.frame_set(frame)
+    dg = bpy.context.evaluated_depsgraph_get()
+    ev = body_obj.evaluated_get(dg)
+    me = ev.to_mesh()
+    M = np.array(body_obj.matrix_world)
+    P = np.array([v.co[:] for v in me.vertices]) @ M[:3, :3].T + M[:3, 3]
+    ev.to_mesh_clear()
+    front = float(rig.get("bh_front_sign", 1.0))
+    hip = np.array(rig.pose.bones["thigh_L"].head)
+    kneeL, kneeR = np.array(rig.pose.bones["shin_L"].head), np.array(rig.pose.bones["shin_R"].head)
+    fwd = lambda v: v[..., 1] * front
+    y0, y1 = fwd(hip) - 0.16, min(fwd(kneeL), fwd(kneeR)) - 0.07
+    sel = (fwd(P) > y0) & (fwd(P) < y1) & (np.abs(P[:, 0] - m["cx"]) < 0.22) & (P[:, 2] < hip[2])
+    top = float(P[sel, 2].min()) - 0.002 if sel.any() else hip[2] - 0.08
+    h = top - m["floor"]
+    # absolute box geometry, object at the origin: only the rise is animated (an operator-added cube
+    # landed 1.2 m below the floor -- cursor/active-object context in pose mode)
+    import bmesh
+    me_s = bpy.data.meshes.new("BH_Seat")
+    bm = bmesh.new()
+    bmesh.ops.create_cube(bm, size=1.0)
+    yc = front * (y0 + y1) / 2
+    for v in bm.verts:
+        v.co = Vector((m["cx"] + v.co.x * 0.46, yc + v.co.y * (abs(y1 - y0) + 0.08), m["floor"] + (v.co.z + 0.5) * h))
+    bm.to_mesh(me_s)
+    bm.free()
+    st = bpy.data.objects.new("BH_Seat", me_s)
+    sc.collection.objects.link(st)
+    bv = st.modifiers.new("Bevel", "BEVEL")
+    bv.width, bv.segments = 0.012, 3
+    st.modifiers.new("Collision", "COLLISION")
+    st.collision.thickness_outer = 0.004
+    st.collision.cloth_friction = 8.0
+    mat = bpy.data.materials.new("BH_Seat_mat")
+    mat.use_nodes = True
+    mat.node_tree.nodes["Principled BSDF"].inputs["Base Color"].default_value = (0.08, 0.08, 0.09, 1)
+    mat.node_tree.nodes["Principled BSDF"].inputs["Roughness"].default_value = 0.6
+    st.data.materials.append(mat)
+    st.location.z = -h
+    st.keyframe_insert("location", frame=1)
+    st.location.z = 0.0
+    st.keyframe_insert("location", frame=frame)
+    sc.frame_set(1)
+    return {"top_mm": round(h * 1000), "depth_mm": round((y1 - y0) * 1000)}
 
 
 def _support(ob, body_obj, m):
@@ -353,6 +579,8 @@ def pose_test(body="Head", pose="walk", frames_in=30, settle=25, quality=8):
             md.show_viewport = False
     pose_rig(pose, frame=1 + frames_in)
     grounded = _ground(rig, body_obj, m, 1 + frames_in)
+    contact_fix = _contact_solve(rig, body_obj, m, 1 + frames_in) if pose not in ("a_pose",) else {}
+    seat = _make_seat(rig, body_obj, m, 1 + frames_in) if pose == "sit" else None
     W_body = None
     names = [b[0] for b in BONES]
     W_body = np.zeros((len(body_obj.data.vertices), len(names)))
@@ -364,13 +592,28 @@ def pose_test(body="Head", pose="walk", frames_in=30, settle=25, quality=8):
                 W_body[v.index, j] = g.weight
     from scipy.spatial import cKDTree
     tree = cKDTree(P)
-    worn = [o for o in bpy.data.objects if o.type == "MESH" and o.get("bh_garment") == body_obj.name]
+    # shoes carry bh_garment too: they are rigid followers, never cloth or "tight garments" (a shoe
+    # upper classified as both was skinned twice and sank 19 cm into the floor)
+    worn = [o for o in bpy.data.objects if o.type == "MESH" and o.get("bh_garment") == body_obj.name
+            and not o.name.startswith("Shoe")]
     # skin-tight shells (garment(kind) fitted path: leggings, bras, swim, socks) move with the skin:
     # skinned, not simulated (a 30k-vertex shell cloth pass took > 13 min for no visible gain)
     shells = [o for o in worn if o.get("bh_kind") and CL.KIND_DEFAULTS.get(o["bh_kind"], {}).get("path") == "fitted"]
+    # skin-tight PATTERN garments (skinny stretch jeans: median stand-off < 8 mm) are skinned too:
+    # simulated, they could not stretch over a 95/118 deg squat and the seat and knees broke through
+    # (re-run 3 even at the build's real stiffness). Tight wovens/knits follow the skin in reality.
+    from scipy.spatial import cKDTree as _K0
+    _bt = _K0(P)
+    def _tight(o):
+        Mo = np.array(o.matrix_world)
+        Xo = np.array([v.co[:] for v in o.data.vertices]) @ Mo[:3, :3].T + Mo[:3, 3]
+        return float(np.median(_bt.query(Xo)[0])) < 0.008
+    shell_parts = [o for o in bpy.data.objects if o.type == "MESH" and o.parent in shells]
+    tight_g = [o for o in worn if o not in shells and _tight(o)]
+    shells = shells + tight_g
+    shell_parts = shell_parts + [o for o in bpy.data.objects if o.type == "MESH" and o.parent in tight_g]
     garments = [o for o in worn if o not in shells]
     parts = [o for o in bpy.data.objects if o.type == "MESH" and o.parent in garments]
-    shell_parts = [o for o in bpy.data.objects if o.type == "MESH" and o.parent in shells]
     # shoe laces are curves: convert to meshes so they can be skinned like the rest of the shoe
     for o in [o for o in bpy.data.objects if o.type == "CURVE" and o.name.startswith("Shoe")]:
         me_ = bpy.data.meshes.new_from_object(o.evaluated_get(bpy.context.evaluated_depsgraph_get()))
@@ -384,7 +627,10 @@ def pose_test(body="Head", pose="walk", frames_in=30, settle=25, quality=8):
         bpy.data.objects.remove(o)
     # rigid followers (shoes, eyes): skinned to the body, no cloth
     rigid = [o for o in bpy.data.objects if o.type == "MESH" and o not in garments and o not in parts
-             and o is not body_obj and o.parent is None and (o.name.startswith(("Shoe", "Eye")))] + shells + shell_parts
+             and o not in shells and o not in shell_parts
+             and o is not body_obj and o.name.startswith(("Shoe", "Eye"))] + shells + shell_parts
+    # (shoe soles are children of the uppers: a deformed parent does not carry its children, so
+    #  every Shoe*/Eye* mesh is skinned itself; parented soles stayed on the floor in the crouch)
     # layer culling (hidden inner faces under an outer garment) was valid for the rest pose only:
     # when a jacket rides up on an arm raise the culled shirt band showed as a hole (pose test)
     for o in [o for o in bpy.data.objects if o.type == "MESH"]:
@@ -414,6 +660,13 @@ def pose_test(body="Head", pose="walk", frames_in=30, settle=25, quality=8):
         # sleeves: a soft goal along the arms (0.18) so a stiff sleeve is carried by the arm instead of
         # being left behind while the arm tunnels out of it (leather jacket, arm_raise)
         pin = np.maximum(pin, 0.18 * is_arm[nn].astype(float))
+        # trouser legs: same soft goal along the legs (knees broke through stretch denim at 118 deg of
+        # knee flexion: the skin outran the cloth). Not for skirts/dresses, which must swing free.
+        Xz = X[:, 2]
+        if Xz.max() < m["waist"] + 0.06 and getattr(ob, "get", None) and ob.get("bh_kind") not in ("skirt",) \
+                and "skirt" not in ob.name.lower():
+            legw = W_body[nn][:, [names.index(n) for n in ("thigh_L", "thigh_R", "shin_L", "shin_R")]].sum(1)
+            pin = np.maximum(pin, 0.15 * np.clip(legw, 0, 1))
         pg = ob.vertex_groups.get("bh_pin") or ob.vertex_groups.new(name="bh_pin")
         for i in np.nonzero(pin > 0.02)[0]:
             pg.add([int(i)], float(pin[i]), "REPLACE")
@@ -422,15 +675,30 @@ def pose_test(body="Head", pose="walk", frames_in=30, settle=25, quality=8):
             fab = _json.loads(ob.get("bh_spec", "{}")).get("fabric") or _fabric_from_material(ob)
         except ValueError:
             fab = _fabric_from_material(ob)
-        try:
-            mech = PT.mech_of(fab)
-        except Exception:
-            mech = PT.MECH["jersey"]
+        # reuse the build mechanics. Re-deriving them without the build's tight-cut flag posed skinny
+        # stretch jeans at bending 200 instead of 6 (33x stiffer): knees broke through in the crouch
+        mech = None
+        if ob.get("bh_mech"):
+            try:
+                mech = tuple(_json.loads(ob["bh_mech"]))
+            except ValueError:
+                mech = None
+        if mech is None:
+            # older builds: tight if the garment hugs the body (median stand-off < 8 mm)
+            from scipy.spatial import cKDTree as _K
+            sd_, _ = _K(P).query(X)
+            tight = float(np.median(sd_)) < 0.008
+            try:
+                mech = PT.mech_of(fab, tight=tight)
+            except Exception:
+                mech = PT.MECH["jersey"]
         gsm, ten, comp, shear, bend, fric, damp, thick, kind = mech
         cl = ob.modifiers.new("BH_PoseCloth", "CLOTH")
         ob.modifiers.move(ob.modifiers.find("BH_PoseCloth"), 1)
         s = cl.settings
-        s.quality = int(min(20, max(quality, 10 * math.sqrt(max(bend, 1e-3) / 50.0))))
+        # moving collisions need steps whatever the bending: at the build's quality 8 soft skinny
+        # jeans fell through the seat and knees in a deep crouch
+        s.quality = int(min(22, max(quality, 14, 10 * math.sqrt(max(bend, 1e-3) / 50.0))))
         s.mass = 0.15 * gsm / 160.0
         s.tension_stiffness = s.compression_stiffness = ten
         s.shear_stiffness = shear
@@ -440,9 +708,15 @@ def pose_test(body="Head", pose="walk", frames_in=30, settle=25, quality=8):
         s.pin_stiffness = 1.0
         cl.collision_settings.use_collision = True
         cl.collision_settings.distance_min = 0.003
+        cl.collision_settings.collision_quality = 3
         cl.collision_settings.use_self_collision = False
         cl.point_cache.frame_start, cl.point_cache.frame_end = 1, 1 + frames_in + settle
         info[ob.name] = {"fabric": fab, "bend": round(s.bending_stiffness, 1), "quality": s.quality}
+    for o2 in tight_g + [p_ for p_ in shell_parts if p_.parent in tight_g and any(md.type == "SOLIDIFY" for md in p_.modifiers)]:
+        if not o2.modifiers.get("BH_PoseCollide"):
+            c2 = o2.modifiers.new("BH_PoseCollide", "COLLISION")
+            o2.collision.thickness_outer = 0.003
+            o2.collision.cloth_friction = 1.5
     for ob in rigid:
         if ob.data.users > 1:            # L/R soles share one mesh: weights would overwrite each other
             ob.data = ob.data.copy()
@@ -471,7 +745,14 @@ def pose_test(body="Head", pose="walk", frames_in=30, settle=25, quality=8):
         coll = bpy.data.collections.get(cname) or bpy.data.collections.new(cname)
         if coll.name not in bpy.context.scene.collection.children:
             bpy.context.scene.collection.children.link(coll)
-        for o2 in [body_obj] + [g for g in garments if ranks[g.name] < r] + [p_ for p_ in parts if p_.parent and ranks.get(p_.parent.name, 9) < r]:
+        seat_o = [bpy.data.objects["BH_Seat"]] if "BH_Seat" in bpy.data.objects else []
+        seat_o = seat_o + tight_g + [p_ for p_ in shell_parts if p_.parent in tight_g
+                                     and any(md.type == "SOLIDIFY" for md in p_.modifiers)]
+        # inner sewn-on sheets (bands) collide; small hardware (rivets, buttons, loops' bartacks) does
+        # not -- the tee hem snagged on the jeans' rivets/button and bunched at the waistband
+        for o2 in [body_obj] + seat_o + [g for g in garments if ranks[g.name] < r] + [
+                p_ for p_ in parts if p_.parent and ranks.get(p_.parent.name, 9) < r
+                and any(md.type == "SOLIDIFY" for md in p_.modifiers)]:
             if o2.name not in coll.objects:
                 coll.objects.link(o2)
         ob.modifiers["BH_PoseCloth"].collision_settings.collection = coll
@@ -485,9 +766,11 @@ def pose_test(body="Head", pose="walk", frames_in=30, settle=25, quality=8):
         sd = pt.modifiers.new("BH_Follow", "SURFACE_DEFORM")
         sd.target = pt.parent
         pt.modifiers.move(pt.modifiers.find("BH_Follow"), 0)
-        if ranks.get(pt.parent.name, 9) < max(ranks.values(), default=0):
+        if ranks.get(pt.parent.name, 9) < max(ranks.values(), default=0) and any(
+                md.type == "SOLIDIFY" for md in pt.modifiers):
             pt.modifiers.new("BH_PoseCollide", "COLLISION")
             pt.collision.thickness_outer = 0.003
+            pt.collision.cloth_friction = 1.0     # default 5 let a tee hem catch on the jeans band
     for f in range(1, sc.frame_end + 1):
         sc.frame_set(f)
         if f == 1:
@@ -523,8 +806,8 @@ def pose_test(body="Head", pose="walk", frames_in=30, settle=25, quality=8):
     culled = 0
     for ob in sorted(garments, key=lambda o: -ranks.get(o.name, 0)):
         if ranks.get(ob.name, 0) > 0:
-            inner = [g for g in garments if ranks.get(g.name, 0) < ranks[ob.name]]
-            inner += [p_ for p_ in parts if p_.parent in inner]
+            inner = [g for g in garments if ranks.get(g.name, 0) < ranks[ob.name]] + tight_g
+            inner += [p_ for p_ in parts + shell_parts if p_.parent in inner]
             culled += CL._mask_covered_layers(ob, body_obj, only=inner)
     shoes_ = [o for o in rigid if o.name.startswith("Shoe")]
     if shells or shoes_:
@@ -532,8 +815,13 @@ def pose_test(body="Head", pose="walk", frames_in=30, settle=25, quality=8):
     if body_obj.modifiers.get("Collision"):
         body_obj.modifiers.remove(body_obj.modifiers["Collision"])
     rig.hide_render = True
+    # the seat keeps its final position (presentation renders at frame 1, where it is still sunk)
+    st = bpy.data.objects.get("BH_Seat")
+    if st:
+        st.animation_data_clear()
+        st.location.z = 0.0
     return {"pose": pose, "frames": sc.frame_end, "garments": info, "frozen_modifiers": frozen,
-            "pelvis_dz": round(grounded, 3), "culled_inner_verts": culled,
+            "pelvis_dz": round(grounded, 3), "contact_fix_deg": contact_fix, "seat": seat, "culled_inner_verts": culled,
             "secs": round(time.time() - t0, 1)}
 
 

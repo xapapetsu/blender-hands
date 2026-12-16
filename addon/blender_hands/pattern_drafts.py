@@ -809,6 +809,7 @@ def make_top(kind, B, fit, fabric, color, name, p):
                                   for k, v in info.items() if isinstance(v, (int, float, str, np.floating))})
     ob["bh_spec"] = _json.dumps({"kind": kind, "fit": fit, "fabric": fabric, "length": length,
                                  "sleeve": p.get("sleeve", sleeve)})
+    ob["bh_mech"] = _json.dumps([float(x) if isinstance(x, (int, float, np.floating)) else x for x in mech])
     res = {"object": ob.name, "kind": kind, "fit": fit, "fabric": fabric, "verts": len(ob.data.vertices),
            "sewing_edges": data["sew_edges"], **sim, **finfo,
            "draft": {k: round(v, 4) if isinstance(v, float) else v for k, v in info.items()}}

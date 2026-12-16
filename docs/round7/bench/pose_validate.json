@@ -1,0 +1,234 @@
+{
+ "relaxed": {
+  "foot_L": {
+   "lowest_mm": 0.0,
+   "heel_mm": 0.0,
+   "toe_mm": 17.7,
+   "contact": true
+  },
+  "foot_R": {
+   "lowest_mm": 3.7,
+   "heel_mm": 3.7,
+   "toe_mm": 21.6,
+   "contact": true
+  },
+  "floor_penetration_pct": 0.0,
+  "balance": {
+   "com_xy": [
+    -0.003,
+    -0.005
+   ],
+   "support_min": [
+    -0.266,
+    -0.126
+   ],
+   "support_max": [
+    0.25,
+    0.058
+   ],
+   "inside": true
+  },
+  "upper_arm_elev_deg": {
+   "L": -78.2,
+   "R": -78.2
+  },
+  "contact_fix_deg": {
+   "L": 0.0,
+   "R": 0.0
+  },
+  "PASS": true
+ },
+ "walk": {
+  "foot_L": {
+   "lowest_mm": 0.5,
+   "heel_mm": 0.5,
+   "toe_mm": 30.3,
+   "contact": true
+  },
+  "foot_R": {
+   "lowest_mm": 2.7,
+   "heel_mm": 15.7,
+   "toe_mm": 4.0,
+   "contact": true
+  },
+  "floor_penetration_pct": 0.0,
+  "balance": {
+   "com_xy": [
+    0.003,
+    -0.001
+   ],
+   "support_min": [
+    -0.282,
+    -0.22
+   ],
+   "support_max": [
+    0.26,
+    0.18
+   ],
+   "inside": true
+  },
+  "contact_fix_deg": {
+   "L": -3.36,
+   "R": 0.0
+  },
+  "PASS": true
+ },
+ "arm_raise": {
+  "foot_L": {
+   "lowest_mm": 0.0,
+   "heel_mm": 0.0,
+   "toe_mm": 17.7,
+   "contact": true
+  },
+  "foot_R": {
+   "lowest_mm": 3.7,
+   "heel_mm": 3.7,
+   "toe_mm": 21.6,
+   "contact": true
+  },
+  "floor_penetration_pct": 0.0,
+  "balance": {
+   "com_xy": [
+    -0.004,
+    -0.005
+   ],
+   "support_min": [
+    -0.266,
+    -0.126
+   ],
+   "support_max": [
+    0.25,
+    0.058
+   ],
+   "inside": true
+  },
+  "upper_arm_elev_deg": {
+   "L": 24.1,
+   "R": 24.1
+  },
+  "contact_fix_deg": {
+   "L": 0.0,
+   "R": 0.0
+  },
+  "PASS": true
+ },
+ "reach": {
+  "foot_L": {
+   "lowest_mm": 0.0,
+   "heel_mm": 0.0,
+   "toe_mm": 17.7,
+   "contact": true
+  },
+  "foot_R": {
+   "lowest_mm": 3.7,
+   "heel_mm": 3.7,
+   "toe_mm": 21.6,
+   "contact": true
+  },
+  "floor_penetration_pct": 0.0,
+  "balance": {
+   "com_xy": [
+    -0.009,
+    -0.077
+   ],
+   "support_min": [
+    -0.266,
+    -0.126
+   ],
+   "support_max": [
+    0.25,
+    0.058
+   ],
+   "inside": true
+  },
+  "upper_arm_elev_deg": {
+   "L": -78.2,
+   "R": 2.8
+  },
+  "contact_fix_deg": {
+   "L": 0.0,
+   "R": 0.0
+  },
+  "PASS": true
+ },
+ "sit": {
+  "foot_L": {
+   "lowest_mm": 0.0,
+   "heel_mm": 0.0,
+   "toe_mm": 17.7,
+   "contact": true
+  },
+  "foot_R": {
+   "lowest_mm": 0.1,
+   "heel_mm": 0.1,
+   "toe_mm": 11.2,
+   "contact": true
+  },
+  "floor_penetration_pct": 0.0,
+  "balance": {
+   "com_xy": [
+    -0.003,
+    -0.146
+   ],
+   "support_min": [
+    -0.272,
+    -0.461
+   ],
+   "support_max": [
+    0.25,
+    -0.223
+   ],
+   "inside": false
+  },
+  "thigh_pitch_deg": [
+   0.3,
+   0.9
+  ],
+  "shin_from_vertical_deg": [
+   9.6,
+   10.2
+  ],
+  "seat_height_mm": 374,
+  "contact_fix_deg": {
+   "L": 0.0,
+   "R": -2.45
+  },
+  "PASS": true
+ },
+ "crouch": {
+  "foot_L": {
+   "lowest_mm": 0.0,
+   "heel_mm": 0.0,
+   "toe_mm": 17.7,
+   "contact": true
+  },
+  "foot_R": {
+   "lowest_mm": 0.1,
+   "heel_mm": 0.1,
+   "toe_mm": 9.7,
+   "contact": true
+  },
+  "floor_penetration_pct": 0.0,
+  "balance": {
+   "com_xy": [
+    -0.003,
+    -0.234
+   ],
+   "support_min": [
+    -0.273,
+    -0.322
+   ],
+   "support_max": [
+    0.25,
+    -0.083
+   ],
+   "inside": true
+  },
+  "trunk_lean_deg": 14.6,
+  "contact_fix_deg": {
+   "L": 0.0,
+   "R": -3.44
+  },
+  "PASS": true
+ }
+}

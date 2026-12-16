@@ -38,6 +38,52 @@ Poses: `walk`, `arm_raise`, `reach`, `sit`, `crouch`, `a_pose`. Each is a few jo
 body space; sagittal motions are signed by the facing direction (the bust's front vs the chest
 joint).
 
+## Rig audit (round 7, after the "bad rigging" review)
+
+Run `docs/round7/bench/rig_audit.py` (joints, bones, signed motion directions) and
+`pose_validate.py` (contact, penetration, balance, joint angles) before any garment pose test.
+Garment physics is only judged on poses that pass both.
+
+| finding | effect | fix |
+|---|---|---|
+| **Facing sign inverted**: `front_y_bust` from measure_body is a distance, not a signed position, so the rig took +y as front on a body facing -y (eyes at the front of the head, toes at -y) | every forward/back motion was mirrored: hips flexed backward, knees bent forward, elbows hyperextended, arm swings ran backward | `_facing`: toes forward of the ankles, cross-checked with the eye meshes |
+| trunk bend used the limb-flexion sign | +bend leaned the trunk backward (a +angle about +X swings down-pointing bones forward but up-pointing bones backward) | bend uses `-front` |
+| elbow hinged about the body's left-right axis | with the abducted A-pose arm the forearm swung in the wrong plane | hinge = upper-arm direction x front, signed so flexion brings the forearm forward |
+| A-pose rest has the arms 53 % forward and ~50 deg of elbow bend | fixed-angle "arms down" left the arms reaching forward with bent elbows | `aim` motions: point a bone at a body-space direction, composed parent-first through each bone's world rotation |
+| measure_body ran on the posed body | arm_raise crashed measure_body; landmark steps after posing were silently skewed | `_body_pts` disables the armature while measuring |
+| body-only check renders rotated the mesh but not the rig | side/back views deformed in a rotated frame: looked like broken skinning | freeze (apply the armature) before any turntable render |
+| toe joint 20 cm in front of the ankle and below the sole | foot bone wrong length | ball of the foot: 70 % ankle -> toe tip, at sole height |
+| hip blend by height (12 cm on the pelvis) | upper thigh stayed behind in 85-95 deg flexion | weights measured along each leg bone, asymmetric hip blend (6 cm front, 13 cm back), soft L/R split at the crotch |
+| one foot floats 10-13 mm in sit/crouch, the walk's front heel 12 mm | single pelvis offset grounds only the lowest foot (the body's legs are 1-2 cm asymmetric) | `_contact_solve`: per-leg thigh correction by a secant step on the measured foot height |
+| seated garments hung into empty space | no seat | `_make_seat`: a stool under the posed thighs, rising from below the floor during the ramp |
+
+Validated poses (`pose_validate.json`): all six PASS — both feet within 4 mm of the floor (walk:
+front heel 0.5 mm, back toe 4 mm), no floor penetration, centre of mass inside the support (except
+sit, where the seat carries it), sit thighs 0-1 deg from horizontal and shins ~10 deg from vertical,
+crouch heels down with 15 deg trunk lean, arm raise 24 deg above horizontal, reach 3 deg.
+Joint placement: every joint within 2-6 mm of its limb section centre (torso joints within 50 mm of
+a 100 mm section); the 18-28 mm L/R differences are the body's own asymmetric stance.
+
+## Re-attribution of the earlier clothing "failures" (after the rig audit)
+
+The first pose review graded 8 garment tests (1 promising, 3 partial/incomplete, 4 fail). Re-run on
+the validated poses, the causes split as follows. "Skeletal" = the body was in an anatomically
+wrong pose, so the garment was being judged on an impossible motion.
+
+| test (first verdict) | skeletal cause | clothing-pipeline cause | after the fixes |
+|---|---|---|---|
+| tee+jeans walk (partial) | mirrored sagittal motions: the "step" was a backward kick with the front foot in the air; arms in the A-pose | tee hem caught on the jeans rivets/button (hardware collided, friction 5) | see final table |
+| tee+jeans arm raise (fail: hem, clipping) | forearms kept the rest pose's 50 deg bend and pointed forward | hem snag on hardware; rest-pose layer culling | see final table |
+| tee+jeans crouch (fail: waistband, stretching) | hips flexed BACKWARD and knees bent forward: an impossible pose, which explains the "unnatural stretching" | jeans re-simulated at bending 200 instead of the build's 6 (33x stiffer); then too few solver steps (fell through); then skinny stretch jeans could not stretch over a 118 deg knee | skin-tight bottoms are skinned |
+| dress walk (promising) | the same backward kick, which the free-swinging skirt hid | none | see final table |
+| dress sit (incomplete, no chair) | thighs flexed backward | no seat; then the seat was built 1.2 m below the floor | see final table |
+| athletic crouch (fail: breakthrough, detached shoes) | backward hip flexion | followers skinned linearly vs the body's dual quaternion; shared L/R sole mesh; soles parented to the uppers; shoe uppers tagged as garments and skinned twice (sank 19 cm); skin mask holes at the shell edges | see final table |
+| hoodie+joggers walk (partial) | backward kick | hood stands as a cowl (a build issue, present in the A-pose too) | see final table |
+| jacket arm raise (fail) | forearm rest bend; elbow hinge axis | stiff leather over a shirt, 3 cloth layers: sleeves ride up and crumple | see final table |
+
+Lesson: validate the skeleton (rig_audit.py, pose_validate.py) BEFORE judging garment physics.
+Every one of the 8 first-pass tests had a skeletal component.
+
 ## Lessons (each from a failed run)
 
 | Symptom | Cause | Fix |

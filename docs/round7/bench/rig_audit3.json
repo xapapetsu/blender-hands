@@ -1,0 +1,474 @@
+{
+ "front_sign": -1.0,
+ "joints": {
+  "pelvis": {
+   "pos": [
+    -0.002,
+    0.026,
+    -0.637
+   ],
+   "off_from_centre_mm": 11.2,
+   "section_radius_mm": 128.4,
+   "ok": true
+  },
+  "spine": {
+   "pos": [
+    -0.002,
+    0.029,
+    -0.432
+   ],
+   "off_from_centre_mm": 3.7,
+   "section_radius_mm": 92.7,
+   "ok": true
+  },
+  "chest": {
+   "pos": [
+    -0.002,
+    -0.015,
+    -0.356
+   ],
+   "off_from_centre_mm": 48.9,
+   "section_radius_mm": 101.1,
+   "ok": true
+  },
+  "neck": {
+   "pos": [
+    -0.002,
+    0.029,
+    -0.213
+   ],
+   "off_from_centre_mm": 33.1,
+   "section_radius_mm": 96.7,
+   "ok": true
+  },
+  "head": {
+   "pos": [
+    -0.002,
+    0.029,
+    -0.085
+   ],
+   "off_from_centre_mm": 11.4,
+   "section_radius_mm": 34.0,
+   "ok": true
+  },
+  "shoulder_L": {
+   "pos": [
+    0.155,
+    0.078,
+    -0.234
+   ],
+   "off_from_centre_mm": 20.3,
+   "section_radius_mm": 43.2,
+   "ok": true
+  },
+  "elbow_L": {
+   "pos": [
+    0.27,
+    0.071,
+    -0.347
+   ],
+   "off_from_centre_mm": 5.8,
+   "section_radius_mm": 30.5,
+   "ok": true
+  },
+  "wrist_L": {
+   "pos": [
+    0.365,
+    -0.054,
+    -0.422
+   ],
+   "off_from_centre_mm": 1.7,
+   "section_radius_mm": 18.7,
+   "ok": true
+  },
+  "hand_L": {
+   "pos": [
+    0.374,
+    -0.13,
+    -0.452
+   ],
+   "off_from_centre_mm": 10.2,
+   "section_radius_mm": 25.1,
+   "ok": true
+  },
+  "hip_L": {
+   "pos": [
+    0.07,
+    0.023,
+    -0.627
+   ],
+   "off_from_centre_mm": 19.4,
+   "section_radius_mm": 85.9,
+   "ok": true
+  },
+  "knee_L": {
+   "pos": [
+    0.126,
+    0.003,
+    -0.936
+   ],
+   "off_from_centre_mm": 1.7,
+   "section_radius_mm": 47.9,
+   "ok": true
+  },
+  "ankle_L": {
+   "pos": [
+    0.18,
+    -0.013,
+    -1.268
+   ],
+   "off_from_centre_mm": 2.5,
+   "section_radius_mm": 25.9,
+   "ok": true
+  },
+  "toe_L": {
+   "pos": [
+    0.169,
+    -0.131,
+    -1.344
+   ],
+   "off_from_centre_mm": 29.0,
+   "section_radius_mm": 25.8,
+   "ok": false
+  },
+  "shoulder_R": {
+   "pos": [
+    -0.159,
+    0.068,
+    -0.234
+   ],
+   "off_from_centre_mm": 20.1,
+   "section_radius_mm": 44.4,
+   "ok": true
+  },
+  "elbow_R": {
+   "pos": [
+    -0.279,
+    0.047,
+    -0.339
+   ],
+   "off_from_centre_mm": 4.1,
+   "section_radius_mm": 31.0,
+   "ok": true
+  },
+  "wrist_R": {
+   "pos": [
+    -0.365,
+    -0.08,
+    -0.411
+   ],
+   "off_from_centre_mm": 1.3,
+   "section_radius_mm": 19.9,
+   "ok": true
+  },
+  "hand_R": {
+   "pos": [
+    -0.365,
+    -0.163,
+    -0.442
+   ],
+   "off_from_centre_mm": 9.6,
+   "section_radius_mm": 22.8,
+   "ok": true
+  },
+  "hip_R": {
+   "pos": [
+    -0.069,
+    0.021,
+    -0.627
+   ],
+   "off_from_centre_mm": 25.6,
+   "section_radius_mm": 94.9,
+   "ok": true
+  },
+  "knee_R": {
+   "pos": [
+    -0.144,
+    -0.009,
+    -0.935
+   ],
+   "off_from_centre_mm": 1.7,
+   "section_radius_mm": 48.1,
+   "ok": true
+  },
+  "ankle_R": {
+   "pos": [
+    -0.203,
+    -0.032,
+    -1.268
+   ],
+   "off_from_centre_mm": 0.5,
+   "section_radius_mm": 27.9,
+   "ok": true
+  },
+  "toe_R": {
+   "pos": [
+    -0.196,
+    -0.148,
+    -1.344
+   ],
+   "off_from_centre_mm": 15.7,
+   "section_radius_mm": 26.7,
+   "ok": true
+  },
+  "hip_L~hip_R": {
+   "mirror_error_mm": 5.7
+  },
+  "knee_L~knee_R": {
+   "mirror_error_mm": 18.2
+  },
+  "ankle_L~ankle_R": {
+   "mirror_error_mm": 26.9
+  },
+  "shoulder_L~shoulder_R": {
+   "mirror_error_mm": 10.0
+  },
+  "elbow_L~elbow_R": {
+   "mirror_error_mm": 25.4
+  },
+  "wrist_L~wrist_R": {
+   "mirror_error_mm": 28.5
+  }
+ },
+ "bones": {
+  "pelvis": {
+   "parent": null,
+   "len_mm": 205,
+   "dir": [
+    0.0,
+    0.02,
+    1.0
+   ]
+  },
+  "spine": {
+   "parent": "pelvis",
+   "len_mm": 88,
+   "dir": [
+    0.0,
+    -0.5,
+    0.87
+   ]
+  },
+  "chest": {
+   "parent": "spine",
+   "len_mm": 150,
+   "dir": [
+    0.0,
+    0.29,
+    0.96
+   ]
+  },
+  "neck": {
+   "parent": "chest",
+   "len_mm": 127,
+   "dir": [
+    0.0,
+    0.0,
+    1.0
+   ]
+  },
+  "head": {
+   "parent": "neck",
+   "len_mm": 186,
+   "dir": [
+    0.0,
+    0.0,
+    1.0
+   ]
+  },
+  "upper_arm_L": {
+   "parent": "chest",
+   "len_mm": 161,
+   "dir": [
+    0.71,
+    -0.04,
+    -0.7
+   ]
+  },
+  "forearm_L": {
+   "parent": "upper_arm_L",
+   "len_mm": 174,
+   "dir": [
+    0.55,
+    -0.72,
+    -0.43
+   ]
+  },
+  "hand_L": {
+   "parent": "forearm_L",
+   "len_mm": 82,
+   "dir": [
+    0.1,
+    -0.93,
+    -0.37
+   ]
+  },
+  "upper_arm_R": {
+   "parent": "chest",
+   "len_mm": 160,
+   "dir": [
+    -0.75,
+    -0.13,
+    -0.65
+   ]
+  },
+  "forearm_R": {
+   "parent": "upper_arm_R",
+   "len_mm": 170,
+   "dir": [
+    -0.5,
+    -0.75,
+    -0.43
+   ]
+  },
+  "hand_R": {
+   "parent": "forearm_R",
+   "len_mm": 88,
+   "dir": [
+    -0.01,
+    -0.94,
+    -0.35
+   ]
+  },
+  "thigh_L": {
+   "parent": "pelvis",
+   "len_mm": 314,
+   "dir": [
+    0.18,
+    -0.06,
+    -0.98
+   ]
+  },
+  "shin_L": {
+   "parent": "thigh_L",
+   "len_mm": 337,
+   "dir": [
+    0.16,
+    -0.05,
+    -0.99
+   ]
+  },
+  "foot_L": {
+   "parent": "shin_L",
+   "len_mm": 140,
+   "dir": [
+    -0.07,
+    -0.84,
+    -0.54
+   ]
+  },
+  "thigh_R": {
+   "parent": "pelvis",
+   "len_mm": 318,
+   "dir": [
+    -0.23,
+    -0.09,
+    -0.97
+   ]
+  },
+  "shin_R": {
+   "parent": "thigh_R",
+   "len_mm": 339,
+   "dir": [
+    -0.17,
+    -0.07,
+    -0.98
+   ]
+  },
+  "foot_R": {
+   "parent": "shin_R",
+   "len_mm": 138,
+   "dir": [
+    0.05,
+    -0.83,
+    -0.55
+   ]
+  }
+ },
+ "motions": {
+  "thigh_L:flex+30": {
+   "forward": 151.8,
+   "up": 51.2,
+   "outward": -0.0,
+   "expect": "forward+",
+   "ok": true
+  },
+  "shin_L:knee+30": {
+   "forward": -168.2,
+   "up": 36.4,
+   "outward": -0.0,
+   "expect": "forward-",
+   "ok": true
+  },
+  "foot_L:ankle+30": {
+   "forward": 21.9,
+   "up": 69.1,
+   "outward": -0.0,
+   "expect": "up+",
+   "ok": true
+  },
+  "upper_arm_L:swing+30": {
+   "forward": 55.2,
+   "up": 18.7,
+   "outward": 0.0,
+   "expect": "forward+",
+   "ok": true
+  },
+  "upper_arm_L:abduct+30": {
+   "forward": 0.0,
+   "up": 72.4,
+   "outward": 40.8,
+   "expect": "up+",
+   "ok": true
+  },
+  "forearm_L:elbow+30": {
+   "forward": 43.6,
+   "up": 55.0,
+   "outward": -56.1,
+   "expect": "forward+",
+   "ok": true
+  },
+  "spine:bend+30": {
+   "forward": 32.3,
+   "up": -32.2,
+   "outward": 0.0,
+   "expect": "forward+",
+   "ok": true
+  },
+  "thigh_R:flex+30": {
+   "forward": 149.9,
+   "up": 56.2,
+   "outward": 0.0,
+   "expect": "forward+",
+   "ok": true
+  },
+  "upper_arm_R:abduct+30": {
+   "forward": -0.0,
+   "up": 73.9,
+   "outward": 36.3,
+   "expect": "up+",
+   "ok": true
+  },
+  "upper_arm_R:swing+30": {
+   "forward": 49.5,
+   "up": 24.5,
+   "outward": -0.0,
+   "expect": "forward+",
+   "ok": true
+  },
+  "forearm_R:elbow+30": {
+   "forward": 38.9,
+   "up": 51.8,
+   "outward": -59.3,
+   "expect": "forward+",
+   "ok": true
+  }
+ },
+ "problems": [
+  "joint toe_L off-centre 29.0 mm (section r 25.8 mm)",
+  "asymmetry knee_L/knee_R 18.2 mm",
+  "asymmetry ankle_L/ankle_R 26.9 mm",
+  "asymmetry elbow_L/elbow_R 25.4 mm",
+  "asymmetry wrist_L/wrist_R 28.5 mm"
+ ]
+}
