@@ -225,3 +225,7 @@ Rule: the product is the *skill*; a one-off render is not evidence. Every fix mu
 - Sheet: docs/round7/r7_hood_fix.jpg. Next: item 3, leather jacket in poses.
 - 2026-12-16: user parked the hoodie. They will supply reference photos of real hoodies; inspect
   those before any further hood/neckline work (V neckline, drawstring, F027 shoulders).
+- 2026-12-16 13:31: user sent 5 hoodie reference photos. Observations are in
+  knowledge/hoodie_reference.md (photos not committed). Main corrections for the next hoodie
+  attempt: the hood stands around the neck to ear height, its face edges overlap in a V at the CF
+  throat, add drawcords/eyelets, and the shoulders slope smoothly.
