@@ -170,8 +170,29 @@ Rule: the product is the *skill*; a one-off render is not evidence. Every fix mu
 - Joggers: fleece/terry trousers default to a narrowed leg + rib ankle cuffs (crop length).
 - Sweatshirt: lower crew (7.5 cm), narrower and tighter rib (1.8 cm at 0.84).
 
+- Pose results (docs/round7/r7_pose_tests.jpg): tee+jeans walk / arm raise / crouch, dress walk /
+  sit, athletic crouch, hoodie+joggers walk work; jacket+shirt+jeans arm raise is PARTIAL (sleeves
+  now follow the arm with the soft goal, but the leather crumples into messy creases and the zip
+  disorders). Pose run 3-8 min per outfit (jacket outfit ~10 min).
+- Finishing (docs/round7/r7_finishing_fixes.jpg): hoodie bend 40 (hood folds down the back;
+  front edges still lie as small flaps), joggers end at the ankle with rib cuffs, sweatshirt crew
+  lower and narrower (reads right in clay; on the white full-body studio sheet over a skirt it
+  still stands a little high).
+- Regression: 8/8 PASS after all changes.
+- present_views temp files are per process now (concurrent renders corrupted sheets).
+
+## Production readiness (end of session 9)
+| area | status |
+|---|---|
+| sewn tops/bottoms/dress/shirt/jacket in A-pose | ready: seams close, layering resolved, regression-guarded |
+| stretch shells (athletic, swim) | ready for static and skinned poses |
+| poses | usable for walk/arm raise/crouch/sit on 1-2 layer outfits; 3-layer stiff outfits partial |
+| realtime export | garment_export (LOD + glb) unchanged; posed frozen meshes export the same way |
+| known visual gaps | leather creasing, collar points, hood front flaps, no chair collider for sit, white garments blow out in studio |
+
 ## Next
-1. Review finishing builds (fin_sweat, fin_hood40, fin_jog); hood bend default.
-2. Final benchmark: rebuild b3/b4 with the new defaults; regression suite; sheets.
+1. Pose: chair/seat collider for sit; slower ramp (60 frames) or substeps for stiff 3-layer outfits.
+2. Collar points; leather crease geometry; hood front edge.
+3. Close-up (macro) renders per textile; final first-pass vs refined sheet for all 9.
 2. Leather look (grain-driven roughness, crease lines), jacket collar height.
 3. 7D shell-path; 7C macro + lighting; rig/pose; benchmark regeneration.
