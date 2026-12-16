@@ -485,5 +485,24 @@
   "validation": "renders A/B",
   "confidence": "confirmed",
   "status": "rejected approach"
+ },
+ {
+  "id": "E004",
+  "symptom": "pattern-built knit tees read boxier/cleaner than the round-6 drape-path tees",
+  "categories": [
+   "tops",
+   "knits",
+   "validation"
+  ],
+  "root_cause": "NOT bending: bend 72.9 (library), 15 and 3 give nearly identical silhouettes (A/B, same draft). A tube hanging from the bust has no compressive load, so it does not buckle; the round-6 tee's wrinkles came from artificial surplus (negative shrink). Real tees in a static A-pose do hang straight from the bust; their visible folds come from movement history (arms lowered, steps) and handling",
+  "repro": "tee regular, params.bend 3/15/default",
+  "failed_fixes": [
+   "lower bending (no visible change)"
+  ],
+  "fix": "none in the draft; folds from motion are produced by pose_test (posing.py) instead",
+  "prevention": "judge drape folds after a pose/motion pass, not on the sewn A-pose state",
+  "validation": "work/teeab.jpg",
+  "confidence": "confirmed (A/B)",
+  "status": "explained"
  }
 ]

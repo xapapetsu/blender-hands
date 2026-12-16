@@ -57,7 +57,7 @@ def _mirror_panel(name, segs):
     return Panel(name, out)
 
 
-def draft_trousers(B, cut="skinny", length="full", rise=0.0, taper=None):
+def draft_trousers(B, cut="skinny", length="full", rise=0.0, taper=None, hem_ease=None):
     m = B.m
     if taper is None:
         taper = {"straight": 0.3, "relaxed": 0.2}.get(cut, 0.0)
@@ -92,7 +92,7 @@ def draft_trousers(B, cut="skinny", length="full", rise=0.0, taper=None):
         cf_top = cf_x + (0.008 if front else 0.028)            # back centre seam angled
         side_top = cf_top + W4
         Kg = g["knee"] + ek
-        Ag = g["ankle"] + ea
+        Ag = g["ankle"] + (ea if hem_ease is None else hem_ease)
         if hem_z > m["knee"]:                                  # shorts: leg opening from thigh
             # leg opening from the thigh girth *at the hem* + a share of the thigh ease (a wider
             # opening than the crotch-level width makes the inner hems meet under the crotch)
@@ -285,8 +285,15 @@ def make_trousers(kind, B, fit, fabric, color, name, p):
     fabric = fabric or {"jeans": "stretch_denim", "trousers": "twill", "shorts": "denim",
                         "leggings": "athletic_compression", "bike_shorts": "athletic_compression"}[kind]
     stretchy = kind in ("leggings", "bike_shorts")
+    # joggers (knit fleece / terry trousers): the leg narrows to a gathered rib ankle cuff -- an open
+    # straight hem on fleece read as pyjama trousers (bench b4)
+    jogger = kind == "trousers" and p.get("jogger", fabric in ("fleece", "french_terry", "fleece_brushed",
+                                                                 "heavy_jersey", "cotton_jersey_heavy"))
+    if jogger and "length" not in p:
+        length = "crop"
     panels, info = draft_trousers(B, cut, length, rise=p.get("rise", 0.045 if stretchy else 0.0),
-                                  taper=p.get("thigh_taper"))
+                                  taper=p.get("thigh_taper", 0.35 if jogger else None),
+                                  hem_ease=p.get("hem_ease", 0.07 if jogger else None))
     arrange_trousers(B, panels, info, gap=p.get("gap", 0.006))
     ob, data = PT.build_garment(name, panels, SEAMS_TROUSERS, B, h=p.get("h", 0.01), seed=p.get("seed", 2))
     fams = {"outseam_sdf": (("outseam",), [0, 1]), "inseam_sdf": (("inseam",), [0, 1]),
@@ -336,6 +343,11 @@ def make_trousers(kind, B, fit, fabric, color, name, p):
         hem = (0.015, "coverstitch")
         wbw = 0.06 * s
         bands = [("top", wbw, 0.0008, mech[7] * 3.0, fabric, (0.004,))]
+    if jogger:
+        cw_ = 0.055 * s
+        bands += [("cuff_L", cw_, 0.0012, mech[7] * 2.4, "rib", (0.004,)),
+                  ("cuff_R", cw_, 0.0012, mech[7] * 2.4, "rib", (0.004,))]
+        hem = (0.004, "single")
     finfo, X, hd = PD._finish(ob, B, data, fabric, shader, color, name, fams, hem, bands, extra_feats=extra, mech=mech)
     # topstitched construction lines from pattern space
     mat = ob.data.materials[0]

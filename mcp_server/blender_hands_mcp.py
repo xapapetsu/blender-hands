@@ -673,14 +673,31 @@ def pattern_garment(body: str, kind: str, fit: str = "regular", fabric: Optional
     """Sew a garment from 2-D pattern panels (Marvelous/CLO method on Blender cloth): draft panels
     from body measurements + ease, mesh them isotropically, wrap around the body, connect seams
     with sewing springs, simulate (gravity off while sewing), weld, press seams, add thickness,
-    bands, pockets and hardware. kind: tee | longsleeve | sweatshirt | hoodie | jeans | trousers |
-    shorts | skirt. fit (tops): fitted | regular | relaxed | oversized. fabric: jersey, heavy_jersey,
-    rib, fleece, denim, stretch_denim, twill, poplin, viscose, satin, canvas, nylon.
+    bands, pockets and hardware. kind: tee | longsleeve | sweatshirt | hoodie | shirt | jacket |
+    dress | jeans | trousers | shorts | skirt. fit (tops): fitted | regular | relaxed | oversized.
+    fabric: jersey, heavy_jersey, rib, fleece, denim, stretch_denim, twill, poplin, viscose, satin,
+    canvas, nylon, or any textile_library name (wool_suiting, leather_lamb, viscose_crepe, ...).
+    Jackets layer over worn tops by push layering; fleece trousers become joggers (rib cuffs).
     params: h (mesh size m), frames, cut (skinny|slim|straight|relaxed|wide), length (full|crop|
     knee|shorts / skirt: mini|knee|midi|maxi), shape (pencil|aline|full), sleeve, neck, hood,
     hood_down, pocket, hardware, jeans_details, layer. Garments already worn are layered under."""
     return _txt(_call("pattern_garment", body=body, kind=kind, fit=fit, fabric=fabric, color=color,
                       name=name, params=params))
+
+
+@mcp.tool()
+def rig_body(body: str = "Head"):
+    """Build an armature (BH_Rig) from the body's landmarks with region-aware skin weights."""
+    return _txt(_call("rig_body", body=body))
+
+
+@mcp.tool()
+def pose_test(body: str = "Head", pose: str = "walk", frames_in: int = 30, settle: int = 20):
+    """Pose the body (walk | arm_raise | reach | sit | crouch | a_pose) and re-simulate every worn
+    garment from its finished state: pinned at its support, colliding with the body and with the
+    garments under it; shells, shoes and sewn-on parts follow. The posed result is frozen into the
+    meshes (render with present_views). Use it to judge folds at joints and how garments move."""
+    return _txt(_call("pose_test", body=body, pose=pose, frames_in=frames_in, settle=settle))
 
 
 @mcp.tool()

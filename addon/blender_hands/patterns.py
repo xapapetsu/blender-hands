@@ -551,7 +551,7 @@ def _draft_top(B, fit="regular", length="hip", sleeve="short", neck="crew", g=No
     ad = (g["shoulder_z"] - m["armpit"]) + ad_add + drop * 0.6
     y_top = Lb
     y_ua = y_top - ss - ad
-    fnd = {"crew": 0.062, "scoop": 0.13, "v": 0.15, "shirt": 0.05}[neck] * s
+    fnd = o.get("front_neck_drop", {"crew": 0.062, "scoop": 0.13, "v": 0.15, "shirt": 0.05}[neck]) * s
     bnd = o.get("back_neck_drop", 0.022) * s
 
     # waist suppression (woven shirts): the side seam curves in at the waist towards the measured

@@ -695,6 +695,10 @@ def make_top(kind, B, fit, fabric, color, name, p):
         dr.setdefault("waist_shaping", {"fitted": 0.8, "regular": 0.55, "relaxed": 0.25, "oversized": 0.0}[fit])
         dr.setdefault("waist_ease", {"fitted": 0.07, "regular": 0.12, "relaxed": 0.2, "oversized": 0.3}[fit])
         p = dict(p, draft=dr, neck=p.get("neck", "shirt"), length=p.get("length", "hip" if jacket else "long"))
+    if kind == "sweatshirt":
+        dr = dict(p.get("draft") or {})
+        dr.setdefault("front_neck_drop", 0.075)
+        p = dict(p, draft=dr)
     length = p.get("length", "hip" if kind in ("tee", "longsleeve") else "long")
     hood = kind == "hoodie" and p.get("hood", True)
     panels, info = PT.draft_top(B, fit, length=length, sleeve=p.get("sleeve", sleeve), neck=p.get("neck", "crew"),
@@ -729,8 +733,11 @@ def make_top(kind, B, fit, fabric, color, name, p):
             seams += [("stand", "stand_top", "leaf", "attach")]
     if sewn_collar:
         byn = {q.name: q for q in panels}
-        cw = {"tee": 0.018, "longsleeve": 0.016, "sweatshirt": 0.022}.get(kind, 0.018) * B.m["height"] / 1.65
-        col_p = draft_collar(byn["front"], byn["back"], ratio=p.get("collar_ratio", 0.86 if fabric == "jersey" else 0.9),
+        # sweatshirt: a lower crew (7.5 cm) and a narrower, tighter rib: 2.2 cm at 0.9 x neckline stood
+        # up as a mock-neck on stiff fleece (bench b3)
+        cw = {"tee": 0.018, "longsleeve": 0.016, "sweatshirt": 0.018}.get(kind, 0.018) * B.m["height"] / 1.65
+        col_p = draft_collar(byn["front"], byn["back"], ratio=p.get("collar_ratio", 0.86 if fabric == "jersey" else
+                                                                     0.84 if kind == "sweatshirt" else 0.9),
                              width=cw)
         arrange_collar(B, col_p, byn["front"], byn["back"])
         panels.append(col_p)
@@ -756,6 +763,8 @@ def make_top(kind, B, fit, fabric, color, name, p):
         bend_group = ("interfacing", p.get("interfacing", 12.0))
     col = _proxy_collider(B, tops=True)
     mech = PT.mech_of(fabric)
+    if "bend" in p:                     # experiment / spec override of the drape stiffness
+        mech = mech[:4] + (float(p["bend"]),) + mech[5:]
     try:
         sim = PT.sew_simulate(ob, B, mech, frames=p.get("frames", 95), collider_obj=col,
                               mass_scale=p.get("mass_scale", 1.0), stiff_scale=p.get("stiff_scale", 1.0),
