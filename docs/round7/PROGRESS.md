@@ -109,7 +109,17 @@ Rule: the product is the *skill*; a one-off render is not evidence. Every fix mu
 - Jacket: no shirt visible through it in any view (bands are sheets; pokes never kept); leather
   shader toned down (F023).
 
+- Tailored trousers (wool_suiting, straight): first pass read as sweatpants (soft tube, puddled
+  hem). Added: length "break" (default for non-denim trousers), pressed crease = stiff bending strip
+  on the grain line before the sim (bend_group "crease" x15) + post-drape ridge + shader line
+  (feature "crease", attribute bh_crease_mask). Creases now mostly straight.
+- Outfit 7 (shirt over trousers) builds in 130 s, layered, seams closed.
+- Colours are LINEAR: navy suiting = (0.02, 0.025, 0.05); white shirt 0.85 blows out -> use ~0.7.
+- Open: trouser outer-hip bulge (front view, both builds); shirt collar reads as a funnel stand at
+  full-body scale (needs pointed leaf + lower stand); leather has no crease lines.
+
 ## Next
-1. Structured trousers for the shirt outfit; dress hem at fine resolution.
+1. Trouser hip bulge (side-seam curve vs hip), shirt collar points; outfit 8 (jeans + shirt +
+   jacket). 2. 7D shell path, 7C macro/lighting, rig/pose, benchmark regeneration.
 2. Leather look (grain-driven roughness, crease lines), jacket collar height.
 3. 7D shell-path; 7C macro + lighting; rig/pose; benchmark regeneration.

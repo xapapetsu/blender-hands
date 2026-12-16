@@ -332,6 +332,17 @@ def make_fabric(name, kind, color=None, features=None, overrides=None):
         bump.inputs["Distance"].default_value = pitch * 0.25
         L.new(fine_h, bump.inputs["Height"])
         L.new(bump.outputs["Normal"], b.inputs["Normal"])
+    if feats.get("crease"):
+        # pressed trouser crease: a sharp ridge on the pattern grain line (pu == 0), masked to where
+        # a crease is pressed (bh_crease_mask: whole front leg, back leg below the seat)
+        rid = g.math("MULTIPLY", g.band(g.attr("pu"), 0.0, 0.0012), g.attr("bh_crease_mask"))
+        cb = g.node("ShaderNodeBump")
+        cb.inputs["Strength"].default_value = 0.9
+        cb.inputs["Distance"].default_value = 0.0015
+        L.new(rid, cb.inputs["Height"])
+        if fine_h is not None:
+            L.new(bump.outputs["Normal"], cb.inputs["Normal"])
+        L.new(cb.outputs["Normal"], b.inputs["Normal"])
     if spec.get("alpha") and st != "lace":
         lw = g.node("ShaderNodeLayerWeight")
         lw.inputs["Blend"].default_value = 0.35

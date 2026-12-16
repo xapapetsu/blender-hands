@@ -65,7 +65,7 @@ def draft_trousers(B, cut="skinny", length="full", rise=0.0):
     w_ease = {"skinny": -0.005, "slim": 0.005, "straight": 0.012, "relaxed": 0.02, "wide": 0.02,
               "compression": 0.0}[cut]
     # "full" ends on the foot: m["ankle"] is the narrowest lower leg (well above the malleolus)
-    hem_z = {"full": m["floor"] + 0.055 * s, "crop": m["ankle"] + 0.06 * s,
+    hem_z = {"full": m["floor"] + 0.055 * s, "break": m["floor"] + 0.08 * s, "crop": m["ankle"] + 0.06 * s,
              "knee": m["knee"] - 0.03, "shorts": m["crotch"] - 0.1 * s, "short": m["crotch"] - 0.05 * s}[length]
     y_c = m["crotch"] - hem_z + 0.004
     y_hip = y_c + (m["hip"] - m["crotch"])
@@ -270,7 +270,9 @@ def make_trousers(kind, B, fit, fabric, color, name, p):
     from . import pattern_drafts as PD
     cut = p.get("cut", {"jeans": "skinny", "trousers": "straight", "shorts": "relaxed",
                          "leggings": "compression", "bike_shorts": "compression"}[kind])
-    length = p.get("length", {"shorts": "shorts", "bike_shorts": "knee"}.get(kind, "full"))
+    # tailored trousers end with a slight break (barefoot 'full' puddled on the foot, trous s1)
+    length = p.get("length", {"shorts": "shorts", "bike_shorts": "knee"}.get(
+        kind, "break" if kind == "trousers" and fabric not in (None, "denim", "stretch_denim") else "full"))
     fabric = fabric or {"jeans": "stretch_denim", "trousers": "twill", "shorts": "denim",
                         "leggings": "athletic_compression", "bike_shorts": "athletic_compression"}[kind]
     stretchy = kind in ("leggings", "bike_shorts")
@@ -282,9 +284,21 @@ def make_trousers(kind, B, fit, fabric, color, name, p):
     PD._mark_seams(ob, data, fams)
     col = PD._proxy_collider(B, tops=False, crotch=True)
     mech = PT.mech_of(fabric, tight=cut in ("skinny", "compression"))
+    crease = p.get("crease", kind == "trousers" and fabric not in ("denim", "stretch_denim") and not stretchy)
+    bend_group = None
+    if crease:
+        # pressed crease = a stiff strip on the grain line: keeps the built (straight) line, so the
+        # leg falls straight instead of twisting the crease into an S (trous s2)
+        mask, pu = _crease_mask(ob, B, panels)
+        vg = ob.vertex_groups.new(name="crease")
+        w = np.exp(-(pu / 0.014) ** 2) * mask
+        for i in np.nonzero(w > 0.02)[0]:
+            vg.add([int(i)], float(w[i]), "REPLACE")
+        bend_group = ("crease", p.get("crease_stiff", 15.0))
     try:
         sim = PT.sew_simulate(ob, B, mech, frames=p.get("frames", 140 if stretchy else 115), collider_obj=col,
-                              shrink=(p.get("negative_ease", 0.09), 50, 95) if stretchy else None)
+                              shrink=(p.get("negative_ease", 0.09), 50, 95) if stretchy else None,
+                              bend_group=bend_group)
     finally:
         PD._drop_collider(col)
     shader = PT.SHADER_OF.get(fabric, fabric)
@@ -299,6 +313,9 @@ def make_trousers(kind, B, fit, fabric, color, name, p):
             a = ob.data.attributes.new(k, "FLOAT", "POINT")
             a.data.foreach_set("value", arr)
         extra = {"waistband": 0.0}
+    if crease:
+        _press_crease(ob, B, panels, p.get("crease_height", 0.0022))
+        extra = dict(extra, crease=True)
     hem = (0.013, "single") if shader == "denim" else (0.02, "blind")
     wbw = 0.038 * s
     bands = [("top", wbw, 0.0012, mech[7] * 2.4, shader, (0.003, wbw - 0.003))]
@@ -329,6 +346,48 @@ def make_trousers(kind, B, fit, fabric, color, name, p):
            "sewing_edges": data["sew_edges"], **sim, **finfo}
     res["_covered"] = PD._covered(B, ob, hd)
     return res
+
+
+def _press_crease(ob, B, panels, height):
+    """Pressed crease on tailored trousers: the grain line (pattern x = 0, attribute pu) of the
+    front panel from waist to hem and of the back panel below the seat is lifted into a narrow
+    ridge (geometry, so it catches light in silhouette) and recorded as bh_crease_mask for the
+    shader's sharp line. A cloth solver cannot hold a pressed fold, so it is applied after the drape."""
+    me = ob.data
+    mask, pu = _crease_mask(ob, B, panels)
+    X = np.array([v.co[:] for v in me.vertices])
+    N = np.array([v.normal[:] for v in me.vertices])
+    prof = np.exp(-(pu / 0.006) ** 2) * mask
+    X = X + N * (height * prof)[:, None]
+    me.vertices.foreach_set("co", X.astype(np.float32).ravel())
+    a = me.attributes.get("bh_crease_mask") or me.attributes.new("bh_crease_mask", "FLOAT", "POINT")
+    a.data.foreach_set("value", mask.astype(np.float32))
+    me.update()
+
+
+def _crease_mask(ob, B, panels):
+    """Where a crease is pressed (whole front leg, back leg below the seat; fades above the hem)
+    and the pattern x (pu) of every vertex; the crease is the grain line pu == 0."""
+    me = ob.data
+    n = len(me.vertices)
+    pu = np.zeros(n)
+    me.attributes["pu"].data.foreach_get("value", pu)
+    pid = np.zeros(n, np.int32)
+    me.attributes["panel"].data.foreach_get("value", pid)
+    names = [pn.name for pn in panels]
+    X = np.array([v.co[:] for v in me.vertices])
+    me.calc_loop_triangles()
+    N = np.array([v.normal[:] for v in me.vertices])
+    M = np.array(ob.matrix_world)
+    Z = (X @ M[:3, :3].T + M[:3, 3])[:, 2]
+    is_front = np.array([names[i].startswith("front") if 0 <= i < len(names) else False for i in pid])
+    is_back = np.array([names[i].startswith("back") if 0 <= i < len(names) else False for i in pid])
+    m = B.m
+    # fade in from the fly/seat and out just above the hem fold
+    mask = np.where(is_front, np.clip((m["crotch"] + 0.06 - Z) / 0.08 + 1.0, 0, 1), 0.0)
+    mask = np.where(is_back, np.clip((m["crotch"] - 0.04 - Z) / 0.08, 0, 1), mask)
+    mask *= np.clip((Z - (m["floor"] + 0.06)) / 0.05, 0, 1)
+    return mask, pu
 
 
 # ------------------------------------------------------------------ skirt
