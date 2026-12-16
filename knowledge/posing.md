@@ -50,6 +50,11 @@ joint).
 | raised tee passed through the jeans waistband | cloth only collided with the body | ranked collision collections |
 | athletic crouch > 13 min | 30k-vertex shells simulated as cloth | shells are skinned, not simulated |
 | crouch floating in the air, feet toe-up | no root motion; ankle sign | ground the pelvis; ankle +20° keeps the foot flat |
+| skin through leggings/bra in a crouch | followers skinned linearly, body dual-quaternion | DQ on every follower Armature |
+| one shoe's soles left behind | L/R soles share one mesh: weights overwrote each other | make single-user mesh data before weighting |
+| shirt band visible under a raised jacket | rest-pose LayerCull hid the shirt there | remove LayerCull before posing, re-cull on the posed geometry (inner ranks only) |
+| sports bra showed skin after removing the mask | shells sit on the skin and rely on the mask | re-mask only the skin under shells and shoes, on the frozen pose |
+| leather jacket sleeve left behind, arm poking out | stiff sleeve only carried by collision; 30-frame ramp | soft goal 0.18 along the arms (sleeves follow the armature loosely) |
 
 ## Limits
 

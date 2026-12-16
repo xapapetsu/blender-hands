@@ -763,8 +763,12 @@ def make_top(kind, B, fit, fabric, color, name, p):
         bend_group = ("interfacing", p.get("interfacing", 12.0))
     col = _proxy_collider(B, tops=True)
     mech = PT.mech_of(fabric)
-    if "bend" in p:                     # experiment / spec override of the drape stiffness
-        mech = mech[:4] + (float(p["bend"]),) + mech[5:]
+    # hoodies: the hood must fold down onto the back; at the calibrated fleece stiffness (clamped to
+    # 200) it stood as a cowl with its front edges as flaps on the shoulders. 40 lets it collapse;
+    # the body tubes barely change with bending (E004). Documented deviation from the calibration.
+    bend_ = p.get("bend", 40.0 if kind == "hoodie" and p.get("hood", True) else None)
+    if bend_ is not None:               # spec override of the drape stiffness
+        mech = mech[:4] + ((float(bend_) if "bend" in p else min(float(bend_), mech[4])),) + mech[5:]
     try:
         sim = PT.sew_simulate(ob, B, mech, frames=p.get("frames", 95), collider_obj=col,
                               mass_scale=p.get("mass_scale", 1.0), stiff_scale=p.get("stiff_scale", 1.0),

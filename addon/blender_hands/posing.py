@@ -290,6 +290,39 @@ def _ground(rig, body_obj, m, frame):
     return dz
 
 
+def _remask_shells(body_obj, shells, reach=0.006):
+    from mathutils.bvhtree import BVHTree
+    import bmesh
+    dg = bpy.context.evaluated_depsgraph_get()
+    bm = bmesh.new()
+    for o in shells:
+        ev = o.evaluated_get(dg)
+        t = bmesh.new()
+        t.from_mesh(ev.to_mesh())
+        ev.to_mesh_clear()
+        t.transform(o.matrix_world)
+        me_t = bpy.data.meshes.new("_tmp_sh")
+        t.to_mesh(me_t)
+        t.free()
+        bm.from_mesh(me_t)
+        bpy.data.meshes.remove(me_t)
+    tree = BVHTree.FromBMesh(bm)
+    bm.free()
+    Mw = body_obj.matrix_world
+    cov = []
+    for v in body_obj.data.vertices:
+        loc, nrm, idx, d = tree.find_nearest(Mw @ v.co, reach)
+        if loc is not None:
+            cov.append(v.index)
+    vg = body_obj.vertex_groups.get("bh_shell_cover") or body_obj.vertex_groups.new(name="bh_shell_cover")
+    vg.remove(list(range(len(body_obj.data.vertices))))
+    vg.add(cov, 1.0, "REPLACE")
+    mk = body_obj.modifiers.get("BH_ShellMask") or body_obj.modifiers.new("BH_ShellMask", "MASK")
+    mk.vertex_group = "bh_shell_cover"
+    mk.invert_vertex_group = True
+    return len(cov)
+
+
 def _support(ob, body_obj, m):
     """Pin weights: where the garment hangs from."""
     X = np.array([v.co[:] for v in ob.data.vertices]) @ np.array(ob.matrix_world)[:3, :3].T + np.array(ob.matrix_world)[:3, 3]
@@ -352,6 +385,11 @@ def pose_test(body="Head", pose="walk", frames_in=30, settle=25, quality=8):
     # rigid followers (shoes, eyes): skinned to the body, no cloth
     rigid = [o for o in bpy.data.objects if o.type == "MESH" and o not in garments and o not in parts
              and o is not body_obj and o.parent is None and (o.name.startswith(("Shoe", "Eye")))] + shells + shell_parts
+    # layer culling (hidden inner faces under an outer garment) was valid for the rest pose only:
+    # when a jacket rides up on an arm raise the culled shirt band showed as a hole (pose test)
+    for o in [o for o in bpy.data.objects if o.type == "MESH"]:
+        if o.modifiers.get("LayerCull"):
+            o.modifiers.remove(o.modifiers["LayerCull"])
     # the body's covered-skin Mask must not cut holes in the collider (viewport = sim, render kept)
     for md in body_obj.modifiers:
         if md.type == "MASK":
@@ -370,8 +408,12 @@ def pose_test(body="Head", pose="walk", frames_in=30, settle=25, quality=8):
         _assign_groups(ob, W_body[nn])
         am = ob.modifiers.new("BH_Armature", "ARMATURE")
         am.object = rig
+        am.use_deform_preserve_volume = True     # match the body (linear skinning let the skin poke through)
         ob.modifiers.move(ob.modifiers.find("BH_Armature"), 0)
         pin = _support(ob, body_obj, m)
+        # sleeves: a soft goal along the arms (0.18) so a stiff sleeve is carried by the arm instead of
+        # being left behind while the arm tunnels out of it (leather jacket, arm_raise)
+        pin = np.maximum(pin, 0.18 * is_arm[nn].astype(float))
         pg = ob.vertex_groups.get("bh_pin") or ob.vertex_groups.new(name="bh_pin")
         for i in np.nonzero(pin > 0.02)[0]:
             pg.add([int(i)], float(pin[i]), "REPLACE")
@@ -402,12 +444,15 @@ def pose_test(body="Head", pose="walk", frames_in=30, settle=25, quality=8):
         cl.point_cache.frame_start, cl.point_cache.frame_end = 1, 1 + frames_in + settle
         info[ob.name] = {"fabric": fab, "bend": round(s.bending_stiffness, 1), "quality": s.quality}
     for ob in rigid:
+        if ob.data.users > 1:            # L/R soles share one mesh: weights would overwrite each other
+            ob.data = ob.data.copy()
         Mw = np.array(ob.matrix_world)
         X = np.array([v.co[:] for v in ob.data.vertices]) @ Mw[:3, :3].T + Mw[:3, 3]
         _, nn = tree.query(X)
         _assign_groups(ob, W_body[nn])
         am = ob.modifiers.new("BH_Armature", "ARMATURE")
         am.object = rig
+        am.use_deform_preserve_volume = True     # match the body (linear skinning let the skin poke through)
         ob.modifiers.move(ob.modifiers.find("BH_Armature"), 0)
     # layered cloth: each garment collides with the body and with every garment worn under it
     # (rank: bottoms 0 < tops 1 < outerwear 2). Without this a raised tee passed through the jeans
@@ -434,7 +479,7 @@ def pose_test(body="Head", pose="walk", frames_in=30, settle=25, quality=8):
         c2 = o2.modifiers.new("BH_PoseCollide", "COLLISION")
         o2.modifiers.move(o2.modifiers.find("BH_PoseCollide"), o2.modifiers.find("BH_PoseCloth") + 1)
         o2.collision.thickness_outer = 0.002
-        o2.collision.cloth_friction = 5.0
+        o2.collision.cloth_friction = 1.5     # cloth slides over cloth (5 bunched the tee on the waistband)
     # sewn-on parts follow the cloth surface
     for pt in parts:
         sd = pt.modifiers.new("BH_Follow", "SURFACE_DEFORM")
@@ -442,7 +487,7 @@ def pose_test(body="Head", pose="walk", frames_in=30, settle=25, quality=8):
         pt.modifiers.move(pt.modifiers.find("BH_Follow"), 0)
         if ranks.get(pt.parent.name, 9) < max(ranks.values(), default=0):
             pt.modifiers.new("BH_PoseCollide", "COLLISION")
-            pt.collision.thickness_outer = 0.0015
+            pt.collision.thickness_outer = 0.003
     for f in range(1, sc.frame_end + 1):
         sc.frame_set(f)
         if f == 1:
@@ -467,15 +512,28 @@ def pose_test(body="Head", pose="walk", frames_in=30, settle=25, quality=8):
                         frozen += 1
                     except RuntimeError:
                         ob.modifiers.remove(ob.modifiers[name_])
-    # skin mask was computed for the rest pose: off for posed renders (poke-through stays visible)
+    # skin mask: the rest-pose mask is invalid for simulated garments (they move off the skin), but
+    # skin-tight shells move with the skin and rely on it (body showed through a sports bra). Re-mask
+    # only the skin under shells, measured on the frozen pose.
     for md in body_obj.modifiers:
         if md.type == "MASK":
             md.show_render = md.show_viewport = False
+    # re-cull inner layers under outer ones on the posed geometry (the production fix for thin
+    # layers interpenetrating in deep poses; leather jacket over shirt on an arm raise)
+    culled = 0
+    for ob in sorted(garments, key=lambda o: -ranks.get(o.name, 0)):
+        if ranks.get(ob.name, 0) > 0:
+            inner = [g for g in garments if ranks.get(g.name, 0) < ranks[ob.name]]
+            inner += [p_ for p_ in parts if p_.parent in inner]
+            culled += CL._mask_covered_layers(ob, body_obj, only=inner)
+    shoes_ = [o for o in rigid if o.name.startswith("Shoe")]
+    if shells or shoes_:
+        _remask_shells(body_obj, shells + shell_parts + shoes_)
     if body_obj.modifiers.get("Collision"):
         body_obj.modifiers.remove(body_obj.modifiers["Collision"])
     rig.hide_render = True
     return {"pose": pose, "frames": sc.frame_end, "garments": info, "frozen_modifiers": frozen,
-            "pelvis_dz": round(grounded, 3),
+            "pelvis_dz": round(grounded, 3), "culled_inner_verts": culled,
             "secs": round(time.time() - t0, 1)}
 
 

@@ -159,8 +159,19 @@ Rule: the product is the *skill*; a one-off render is not evidence. Every fix mu
   (hair on full sheets risks OOM). Same studio, different body shading.
 - Concurrent renders share /tmp/blender_hands/*.png and OOM: never render two sheets at once.
 
+## Session 9 (12-16, unattended overnight)
+- E004: tee "stiffness" is not bending (bend 73 / 15 / 3 look the same). A tube hanging from the
+  bust does not buckle in a static A-pose; folds come from motion. Kept the calibration.
+- 7F pose tests: posing.py (rig_body, pose_rig, pose_test; MCP tools rig_body, pose_test).
+  Landmark rig + region weights (dual quaternion), grounding, ranked layered cloth re-sim, shells
+  skinned, sewn-on parts by Surface Deform, freeze, re-cull inner layers + re-mask skin under
+  shells on the posed geometry. knowledge/posing.md has the failure table (8 failures, each fixed).
+  Scripts: r7/posetest.py, r7/rigtest.py. Results r7/bench/pose*_*.png.
+- Joggers: fleece/terry trousers default to a narrowed leg + rib ankle cuffs (crop length).
+- Sweatshirt: lower crew (7.5 cm), narrower and tighter rib (1.8 cm at 0.84).
+
 ## Next
-1. Knit tee stiffness (A/B library jersey vs legacy mech on the tee; hem clearance).
-2. Hood flaps, sweatshirt collar height, sweatpant cuffs. 3. Rig/pose tests.
+1. Review finishing builds (fin_sweat, fin_hood40, fin_jog); hood bend default.
+2. Final benchmark: rebuild b3/b4 with the new defaults; regression suite; sheets.
 2. Leather look (grain-driven roughness, crease lines), jacket collar height.
 3. 7D shell-path; 7C macro + lighting; rig/pose; benchmark regeneration.

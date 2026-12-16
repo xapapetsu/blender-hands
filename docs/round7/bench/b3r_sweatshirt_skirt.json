@@ -1,0 +1,21 @@
+{
+ "items": [
+  {
+   "object": "Skirt",
+   "seams_closed": true,
+   "seam_gap_mean_mm": 0.2,
+   "secs": 105.4
+  },
+  {
+   "object": "Sweatshirt",
+   "seams_closed": true,
+   "seam_gap_mean_mm": 0.62,
+   "layer_pushed": 0,
+   "secs": 274.9
+  },
+  {
+   "secs": 58.1
+  }
+ ],
+ "build_secs": 438.5
+}

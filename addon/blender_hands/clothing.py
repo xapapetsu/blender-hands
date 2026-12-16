@@ -970,7 +970,7 @@ def _lower_layers(ob, body_obj):
             and o.parent is not ob]
 
 
-def _mask_covered_layers(ob, body_obj, reach=0.06, keep=0.015):
+def _mask_covered_layers(ob, body_obj, reach=0.06, keep=0.015, only=None):
     """Production layer culling (as for the body under clothes): faces of worn garments that the
     new outer garment fully covers are hidden with a Mask modifier (vertex group 'bh_covered'),
     so thin inner layers can never flicker through the outer one. A band `keep` wide is kept
@@ -988,7 +988,7 @@ def _mask_covered_layers(ob, body_obj, reach=0.06, keep=0.015):
     bm.free()
     body = CN.Surface(body_obj)
     total = 0
-    for o in _lower_layers(ob, body_obj):
+    for o in (only if only is not None else _lower_layers(ob, body_obj)):
         me = o.data
         if not any(md.type == "SOLIDIFY" for md in o.modifiers):   # buttons, rivets: leave them
             continue

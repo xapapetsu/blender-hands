@@ -209,7 +209,8 @@ def present_views(objects=None, views=("front", "back", "side", "quarter"), heig
         for v in views:
             pivot.rotation_euler = (0, 0, math.radians(VIEW_TURN[v]))
             bpy.context.view_layer.update()
-            p = os.path.join(tmp, f"present_{v}.png")
+            # per-process name: two renders running at once overwrote each other's views
+            p = os.path.join(tmp, f"present_{os.getpid()}_{v}.png")
             sc.render.filepath = p
             bpy.ops.render.render(write_still=True)
             paths.append(p)

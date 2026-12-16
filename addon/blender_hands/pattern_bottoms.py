@@ -71,7 +71,8 @@ def draft_trousers(B, cut="skinny", length="full", rise=0.0, taper=None, hem_eas
     w_ease = {"skinny": -0.005, "slim": 0.005, "straight": 0.012, "relaxed": 0.02, "wide": 0.02,
               "compression": 0.0}[cut]
     # "full" ends on the foot: m["ankle"] is the narrowest lower leg (well above the malleolus)
-    hem_z = {"full": m["floor"] + 0.055 * s, "break": m["floor"] + 0.08 * s, "crop": m["ankle"] + 0.06 * s,
+    hem_z = {"full": m["floor"] + 0.055 * s, "break": m["floor"] + 0.08 * s,
+             "ankle": m["ankle"] - 0.035 * s, "crop": m["ankle"] + 0.06 * s,
              "knee": m["knee"] - 0.03, "shorts": m["crotch"] - 0.1 * s, "short": m["crotch"] - 0.05 * s}[length]
     if hem_z > m["knee"]:
         taper = 0.0                   # shorts: the hem opening is the thigh; nothing to taper toward
@@ -290,10 +291,10 @@ def make_trousers(kind, B, fit, fabric, color, name, p):
     jogger = kind == "trousers" and p.get("jogger", fabric in ("fleece", "french_terry", "fleece_brushed",
                                                                  "heavy_jersey", "cotton_jersey_heavy"))
     if jogger and "length" not in p:
-        length = "crop"
+        length = "ankle"            # cuff on the ankle bone ("crop" sat mid-shin, fin_jog s1)
     panels, info = draft_trousers(B, cut, length, rise=p.get("rise", 0.045 if stretchy else 0.0),
                                   taper=p.get("thigh_taper", 0.35 if jogger else None),
-                                  hem_ease=p.get("hem_ease", 0.07 if jogger else None))
+                                  hem_ease=p.get("hem_ease", 0.045 if jogger else None))
     arrange_trousers(B, panels, info, gap=p.get("gap", 0.006))
     ob, data = PT.build_garment(name, panels, SEAMS_TROUSERS, B, h=p.get("h", 0.01), seed=p.get("seed", 2))
     fams = {"outseam_sdf": (("outseam",), [0, 1]), "inseam_sdf": (("inseam",), [0, 1]),
