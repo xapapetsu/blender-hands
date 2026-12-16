@@ -123,7 +123,14 @@ Rule: the product is the *skill*; a one-off render is not evidence. Every fix mu
   points still rounded.
 - Outfit 8 chain: /tmp/o8.sh (jeans straight -> shirt -> jacket), outputs work/pt_o8_*.
 
+## Session 7 (12-16)
+- Regression suite 8 cases (added dress_midi, trousers_tailored): 8/8 PASS.
+- 7D: shell tops in spandex/swim get self-fabric neck binding + cuff bindings (not a rib collar).
+  New kinds swim_top / swim_shorts (sporty full-coverage two-piece, no denim hardware). Builds in
+  under 20 s. Bench script: /tmp/shell7d.py (copy in r7 if needed).
+- E003: shader compression wrinkles rejected (opt-in only).
+
 ## Next
-1. Check outfit 8; collar points. 2. 7D shell path, 7C macro/lighting, rig/pose, benchmark regen.
+1. 7C lighting environments + macro for each textile; collar points. 2. Rig/pose; benchmark regen.
 2. Leather look (grain-driven roughness, crease lines), jacket collar height.
 3. 7D shell-path; 7C macro + lighting; rig/pose; benchmark regeneration.

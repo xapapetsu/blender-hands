@@ -283,8 +283,9 @@ def garment_field(kind, P, N, m, p):
         cuff = m["ankle"] + p.get("hem_above_ankle", 0.012) * H
         f = np.minimum(below(top), above(cuff))
         f = np.minimum(f, no_arms())
-    elif kind == "shorts":
-        f = np.minimum(below(m["waist"]), above(m["crotch"] - p.get("inseam", 0.10) * H))
+    elif kind in ("shorts", "swim_shorts"):
+        ins = p.get("inseam", 0.10 if kind == "shorts" else 0.07)
+        f = np.minimum(below(m["waist"] - (0.02 * H if kind == "swim_shorts" else 0.0)), above(m["crotch"] - ins * H))
         f = np.minimum(f, no_arms())
     elif kind == "swimsuit":
         f = _smoothmin(neckline(p.get("neck_front", 0.15) * H, p.get("neck_back", 0.2) * H, 0.075 * H), leg_line(p.get("leg_rise", 0.10)), 0.008)
@@ -294,13 +295,13 @@ def garment_field(kind, P, N, m, p):
     elif kind in ("briefs", "bikini_bottom"):
         f = _smoothmin(below(m["hip"] + p.get("waist_above_hip", 0.035) * H), leg_line(p.get("leg_rise", 0.085)), 0.006)
         f = np.minimum(f, no_arms())
-    elif kind in ("sports_bra", "bikini_top", "bra"):
+    elif kind in ("sports_bra", "bikini_top", "bra", "swim_top"):
         top_front = m["bust"] + p.get("top_above_bust", 0.045) * H
         top_back = m["underbust"] + 0.03 * H
         topz = np.where(front > 0, top_back + (top_front - top_back) * front, top_back)
         f = np.minimum(below(topz), above(m["underbust"] - p.get("band", 0.035) * H))
         f = np.minimum(f, no_arms())
-        if kind == "sports_bra":   # racer straps: keep a band over each shoulder
+        if kind in ("sports_bra", "swim_top"):   # racer straps: keep a band over each shoulder
             straps = []
             for a in m["arms"].values():
                 sh = np.array(a["shoulder"])
@@ -330,6 +331,11 @@ KIND_DEFAULTS = {
     "pants_fitted": {"fit": "fitted", "thickness": 0.0009, "fabric": "twill", "path": "fitted", "features": {"waistband": 0.038, "fly": True, "back_pockets": True, "front_pockets": True}},
     "shorts": {"fit": "fitted", "thickness": 0.0011, "fabric": "denim", "path": "fitted", "features": {"waistband": 0.038, "fly": True, "back_pockets": True, "front_pockets": True}},
     "swimsuit": {"fit": "compression", "thickness": 0.0007, "fabric": "swim", "path": "fitted"},
+    # two-piece swim (sporty, full coverage): swim shorts = elastic waistband, coverstitched legs, no
+    # denim hardware (the denim "shorts" kind carried a button, loops and pockets into swimwear, 7D)
+    "swim_shorts": {"fit": "compression", "thickness": 0.0007, "fabric": "swim", "path": "fitted",
+                    "features": {"waistband": 0.03}},
+    "swim_top": {"fit": "compression", "thickness": 0.0009, "fabric": "swim", "path": "fitted"},
     "briefs": {"fit": "compression", "thickness": 0.0006, "fabric": "cotton_knit", "path": "fitted"},
     "bikini_bottom": {"fit": "compression", "thickness": 0.0007, "fabric": "swim", "path": "fitted"},
     "bikini_top": {"fit": "compression", "thickness": 0.0009, "fabric": "swim", "path": "fitted"},
@@ -557,7 +563,7 @@ def _garment(body, kind, name=None, fit=None, thickness=None, fabric=None, color
     bridge = {"compression": 0, "fitted": 8, "regular": 90, "relaxed": 130, "oversized": 170}.get(fit, 20)
     # tops worn over the bust (bras, swimwear, bodysuits) are moulded/compressive: they smooth the
     # bust into one form and never show anatomy through the fabric; compression bottoms bridge the crotch
-    if kind in ("sports_bra", "bra", "bikini_top", "swimsuit", "bodysuit", "tank", "tee_fitted", "longsleeve"):
+    if kind in ("sports_bra", "bra", "bikini_top", "swim_top", "swimsuit", "bodysuit", "tank", "tee_fitted", "longsleeve"):
         bridge = max(bridge, 45)
     elif fit == "compression":
         bridge = max(bridge, 10)
@@ -565,7 +571,7 @@ def _garment(body, kind, name=None, fit=None, thickness=None, fabric=None, color
     if bridge:
         moulded = kind in CN.TOPS      # tops are worn over a bra: smooth bust, no anatomy through fabric
         crotch = kind in ("swimsuit", "bodysuit", "leggings", "tights", "briefs", "bikini_bottom",
-                          "jeans_skinny", "pants_fitted", "shorts")
+                          "jeans_skinny", "pants_fitted", "shorts", "swim_shorts")
         proxy = None
         if moulded or crotch:
             proxy = dict(m, _field=f, _crotch=crotch, _bust=moulded)
@@ -702,16 +708,27 @@ def _garment(body, kind, name=None, fit=None, thickness=None, fabric=None, color
     me.materials.append(mat)
     # sewn-on parts
     parts = []
+    stretch = fabric in ("spandex", "swim")
     if p.get("collar", kind in ("tshirt", "tee_fitted", "longsleeve")):
-        parts.append(CN.band(ob, "top", p.get("collar_width", 0.018), 0.001, 0.0014, "rib", color, "collar",
-                             stitch=(0.0045, 0.0105)))
+        if stretch:
+            # activewear: narrow self-fabric binding, twin-needle coverstitch (a 1.8 cm rib collar on
+            # a compression top read as a casual tee; no binding read as painted on, 7D)
+            parts.append(CN.band(ob, "top", p.get("collar_width", 0.010), 0.0007, 0.0011, fabric, color, "binding",
+                                 stitch=(0.0025, 0.0075)))
+        else:
+            parts.append(CN.band(ob, "top", p.get("collar_width", 0.018), 0.001, 0.0014, "rib", color, "collar",
+                                 stitch=(0.0045, 0.0105)))
+    if stretch and kind in ("tee_fitted", "longsleeve") and p.get("cuff_binding", True):
+        for w_ in ("cuff_L", "cuff_R"):
+            parts.append(CN.band(ob, w_, 0.012, 0.0007, 0.0011, fabric, color, f"binding_{w_}",
+                                 stitch=(0.003, 0.009)))
     wbw = feats0.get("waistband")
     if wbw:
         wfab = "spandex" if fabric in ("spandex", "swim") else fabric
         parts.append(CN.band(ob, "top", wbw, 0.0012, thickness * (2.4 if fabric == "denim" else 2.0), wfab, color,
                              "waistband", stitch=(0.003, wbw - 0.003) if fabric == "denim" else (0.004,)))
-    if kind == "sports_bra":
-        parts.append(CN.band(ob, "bottom", p.get("underband", 0.03), 0.001, 0.0022, "spandex", color, "underband",
+    if kind in ("sports_bra", "swim_top"):
+        parts.append(CN.band(ob, "bottom", p.get("underband", 0.03 if kind == "sports_bra" else 0.018), 0.001, 0.0022, "spandex", color, "underband",
                              stitch=(0.004, 0.026)))
     if kind == "socks":
         parts.append(CN.band(ob, "top", 0.028, 0.0008, 0.0016, "rib", color, "cuff", stitch=()))

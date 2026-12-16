@@ -465,5 +465,25 @@
   "validation": "outfit7c close-up: back collar hugs the neck; no cowl. Points still read rounded at the front",
   "confidence": "supported (visual)",
   "status": "partial"
+ },
+ {
+  "id": "E003",
+  "symptom": "experiment: shader-only compression wrinkles for spandex/swim shells",
+  "categories": [
+   "activewear",
+   "shaders"
+  ],
+  "root_cause": "the 'convex' attribute on fitted shells only reaches ~-0.04, standing A-pose has almost no concave fold zones; uniform wave bands read as rib stripes, masked ones are invisible at full-body scale",
+  "repro": "rematerial active_r7 with compress_wrinkle",
+  "failed_fixes": [
+   "concave mask -0.12..-0.6 (never fires)",
+   "mask -0.01..-0.04 + noise patches (invisible)",
+   "unmasked (horizontal stripes)"
+  ],
+  "fix": "kept as opt-in spec key compress_wrinkle/wrinkle_range; default off",
+  "prevention": "joint compression wrinkles need posed geometry (rig tests)",
+  "validation": "renders A/B",
+  "confidence": "confirmed",
+  "status": "rejected approach"
  }
 ]
