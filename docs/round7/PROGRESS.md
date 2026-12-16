@@ -93,7 +93,16 @@ Rule: the product is the *skill*; a one-off render is not evidence. Every fix mu
   tall and flared; one small shirt patch at a forearm; colour param appears ignored (renders mid brown).
 - `vc.py`, `r7/audit.py` now open .blend files with scripts off.
 
+- Summer dress first pass (kind="dress", viscose crepe, 75 s): seams closed (mean 0.26 mm) but
+  it reads as a stiff tank-shaped A-line: straps ~4 cm wide, not 1.2 cm; skirt is a lantern, not
+  flowing. Refinement 1 (flare 0.6, waist_shaping 0.95): back waist defined, hem fuller but bell-
+  shaped and curling inward. Diagnosis: flare is added only at the side seams, so the extra
+  width bunches at the sides; a flowing skirt needs flare spread around the hem (circle/gored
+  panels or slash-and-spread at CF/CB) so it falls in vertical godets. Strap: check how the
+  neckline and armhole cut meet the strap_w shoulder in _draft_top.
+
 ## Next
-1. Summer dress (kind="dress", untested); structured trousers for the shirt outfit.
+1. Dress: distributed flare (gored/slash-spread skirt), true narrow straps; then structured
+   trousers for the shirt outfit.
 2. Leather look (grain-driven roughness, crease lines), jacket collar height.
 3. 7D shell-path; 7C macro + lighting; rig/pose; benchmark regeneration.
