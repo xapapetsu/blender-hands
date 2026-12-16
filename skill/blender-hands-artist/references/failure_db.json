@@ -585,5 +585,25 @@
   "validation": "pose22: no slit, no lining specks, only one small rounded fold at the back armpit; layercheck 0.66 % (p95 3.3 mm), concentrated at the collar where the shirt collar sits outside by design. Regression poses: see PROGRESS. Final code (pose27): jacket arm raise same as pose22; dress sit is pixel-identical to the pre-change code (pose28 vs pose27, mean diff 0.0); athletic crouch and tee+jeans arm raise/crouch unchanged.",
   "confidence": "medium",
   "status": "fixed"
+ },
+ {
+  "id": "F030",
+  "symptom": "Jeans read as new raw denim (one uniform tone); first whiskers rendered as painted dashes, then as blotches",
+  "categories": [
+   "shader",
+   "wear",
+   "denim"
+  ],
+  "root_cause": "No placed wear existed, only a normal-facing wash. For whiskers, 2 mm streaks stored per vertex on a ~1 cm garment mesh cannot be represented and interpolate into blobs.",
+  "repro": "pattern_garment jeans, studio close-up z -1.12..-0.42",
+  "failed_fixes": [
+   "Whisker intensity baked per vertex (gaussian 2.8 mm): bright short dashes",
+   "Same with taper and 1.7 mm width: blotches"
+  ],
+  "fix": "pattern_bottoms._denim_wear writes bh_wear (front thigh/knee/seat fade, in pattern coordinates) plus linear pattern coordinates bh_wx (toward the outseam, per panel) and bh_wz (above the crotch line). The denim shader draws 6 tapered fanned whisker streaks per pixel from them, broken up by fibre noise.",
+  "prevention": "Any mark finer than ~3 edge lengths must be drawn in the shader from linearly interpolated coordinates, never stored as a per-vertex value",
+  "validation": "work/pt_jeanswear3 close-up: fanned whiskers rising toward the hip, symmetric; faded thighs, knees and seat",
+  "confidence": "high",
+  "status": "fixed"
  }
 ]

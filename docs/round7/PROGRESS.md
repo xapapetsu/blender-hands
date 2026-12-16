@@ -265,3 +265,5 @@ Rule: the product is the *skill*; a one-off render is not evidence. Every fix mu
   character. Compact textile sheet: r7_shaders_before_after.jpg.
 - Not shader issues, left for later: lumpy chest surface on the jacket (drape), zip teeth read as a
   bright zigzag (hardware material, 7E).
+- Denim wear (F030): placed thigh/knee/seat fade plus per-pixel fanned whiskers. Sheet:
+  r7_denim_wear.jpg. Rule: marks finer than ~3 edge lengths go in the shader.

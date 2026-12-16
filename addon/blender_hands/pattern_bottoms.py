@@ -333,6 +333,8 @@ def make_trousers(kind, B, fit, fabric, color, name, p):
             a = ob.data.attributes.new(k, "FLOAT", "POINT")
             a.data.foreach_set("value", arr)
         extra = {"waistband": 0.0}
+    if fabric in ("denim", "stretch_denim", "denim_rigid", "denim_stretch") and p.get("wear", True):
+        _denim_wear(ob, panels, info, s)
     if crease:
         _press_crease(ob, B, panels, p.get("crease_height", 0.0022))
         extra = dict(extra, crease=True)
@@ -392,6 +394,48 @@ def _press_crease(ob, B, panels, height):
     a = me.attributes.get("bh_crease_mask") or me.attributes.new("bh_crease_mask", "FLOAT", "POINT")
     a.data.foreach_set("value", mask.astype(np.float32))
     me.update()
+
+
+def _denim_wear(ob, panels, info, s=1.0):
+    """Wear maps for jeans (7C: a uniform indigo read as new raw denim at every distance). In pattern
+    space (pv = height above the hem, pu = across the panel, 0 on the grain line) so the marks sit
+    where real jeans wear, whatever the drape:
+      bh_wear     fade: front thigh (strongest just above the knee), knee, seat
+      bh_whisker  short horizontal streaks across the top of the front thigh, below the fly, where
+                  the hip crease folds when sitting ("whiskers")"""
+    me = ob.data
+    n = len(me.vertices)
+    g = lambda k: np.array([d.value for d in me.attributes[k].data]) if k in me.attributes else np.zeros(n)
+    pu, pv, pid = g("pu"), g("pv"), g("panel").astype(int)
+    names = [pn.name for pn in panels]
+    front = np.array([0 <= i < len(names) and names[i].startswith("front") for i in pid])
+    back = np.array([0 <= i < len(names) and names[i].startswith("back") for i in pid])
+    y_c = info["y_c"]
+    y_k = max(y_c - 0.30 * s, 0.05)
+    thigh = np.exp(-(pu / (0.055 * s)) ** 2) * np.clip((pv - (y_k - 0.04 * s)) / (0.06 * s), 0, 1) \
+        * np.clip((y_c - 0.02 * s - pv) / (0.12 * s), 0, 1)
+    knee = np.exp(-(pu / (0.05 * s)) ** 2) * np.exp(-((pv - y_k) / (0.05 * s)) ** 2)
+    seat = np.exp(-(pu / (0.07 * s)) ** 2) * np.exp(-((pv - (y_c + 0.07 * s)) / (0.06 * s)) ** 2)
+    wear = np.where(front, np.maximum(thigh * 0.8, knee * 0.6), 0.0) + np.where(back, seat * 0.7, 0.0)
+    # whiskers are drawn per pixel in the shader (fabrics.py): 2 mm streaks cannot be stored per
+    # vertex on a ~1 cm mesh (first try rendered as blotches). Here only linear pattern coordinates,
+    # which interpolate exactly: bh_wx across the thigh (+ toward the outseam, per panel, because the
+    # mirrored panels' pu runs the other way), bh_wz height above the crotch line; bh_whisker = zone.
+    ins = g("inseam_sdf")
+    wx = np.zeros(n)
+    for k_p in sorted(set(pid[front].tolist())):
+        sel = pid == k_p
+        near_in = sel & (np.abs(ins) < 0.012)
+        sgn = -1.0 if (near_in.any() and pu[near_in].mean() < 0) else 1.0
+        wx = np.where(sel, pu * sgn / s, wx)
+    wz = (pv - y_c) / s
+    wh = np.where(front, np.clip(1 - np.abs(wz + 0.05) / 0.08, 0, 1), 0.0)
+    for k_, arr in (("bh_wx", wx), ("bh_wz", wz)):
+        a_ = me.attributes.get(k_) or me.attributes.new(k_, "FLOAT", "POINT")
+        a_.data.foreach_set("value", arr.astype(np.float32))
+    for k_, arr in (("bh_wear", wear), ("bh_whisker", wh)):
+        a = me.attributes.get(k_) or me.attributes.new(k_, "FLOAT", "POINT")
+        a.data.foreach_set("value", np.clip(arr, 0, 1).astype(np.float32))
 
 
 def _crease_mask(ob, B, panels):

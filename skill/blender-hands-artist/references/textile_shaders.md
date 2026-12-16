@@ -53,6 +53,15 @@ sheet. Sheets: docs/round7/r7_swatches_before.jpg and r7_swatches_after.jpg.
 | shoe mesh | holes | 2.8 mm | 2-4 mm engineered mesh |
 
 ## Wear and fading (already in the shader; check on the swatch and on garments)
+- **Fine marks go in the shader (F030).** Store only linear coordinates per vertex. A mark finer
+  than ~3 edge lengths (whiskers, stitches, cracks) cannot be stored per vertex on a 1 cm mesh: it
+  renders as blotches.
+- Jeans placed wear (`_denim_wear`):
+  - fade on the front thigh, strongest above the knee;
+  - knee and seat fades;
+  - 6 whisker streaks fanning from the inseam up toward the hip.
+
+  All are broken up by fibre noise so they read as fibre loss, not paint.
 - Denim:
   - wash: lighter on forward-facing areas (thighs, seat);
   - abrasion: ridges lighten (`abrade`);

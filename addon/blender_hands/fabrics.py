@@ -311,6 +311,31 @@ def make_fabric(name, kind, color=None, features=None, overrides=None):
         L.new(g.node("ShaderNodeTexCoord").outputs["Object"], wn.inputs["Vector"])
         fr = g.maprange(sep.outputs["Y"], -0.2, -0.9, 0.0, 1.0)
         C = g.mixc(C, (0.05, 0.095, 0.19), g.math("MULTIPLY", g.math("MULTIPLY", fr, wn.outputs["Fac"]), 0.55))
+        # placed wear (jeans: pattern_bottoms._denim_wear; 0 where the attribute is absent): faded
+        # thigh/knee/seat broken up by fine noise so it reads as fibre loss, not a painted patch,
+        # and pale whisker streaks at the hip crease
+        fz = g.node("ShaderNodeTexNoise")
+        fz.inputs["Scale"].default_value = 1.0 / 0.006
+        fz.inputs["Detail"].default_value = 3.0
+        L.new(P, fz.inputs["Vector"])
+        wear_ = g.math("MULTIPLY", g.attr("bh_wear"), g.maprange(fz.outputs["Fac"], 0.3, 0.7, 0.45, 1.0))
+        C = g.mixc(C, (0.16, 0.26, 0.4), g.math("MULTIPLY", wear_, spec.get("wear_amt", 0.5)))
+        # whiskers: 6 tapered streaks fanning up from the inseam toward the hip (bh_wx/bh_wz in m)
+        wx_, wz_ = g.attr("bh_wx"), g.attr("bh_wz")
+        streaks = []
+        for k, (z0, x0, L_, sl) in enumerate(((-0.02, -0.03, 0.10, 0.22), (-0.035, -0.02, 0.09, 0.27),
+                                              (-0.048, -0.035, 0.11, 0.2), (-0.062, -0.015, 0.08, 0.3),
+                                              (-0.076, -0.03, 0.09, 0.24), (-0.09, -0.02, 0.07, 0.28))):
+            t_ = g.maprange(wx_, x0, x0 + L_, 0.0, 1.0)                   # 0..1 along the streak
+            prof = g.math("POWER", g.math("SINE", g.math("MULTIPLY", t_, math.pi)), 1.5)
+            cen = g.math("ADD", z0, g.math("MULTIPLY", g.math("SUBTRACT", wx_, x0), sl))
+            dz = g.math("ABSOLUTE", g.math("SUBTRACT", wz_, cen))
+            line = g.maprange(dz, 0.0006, 0.0024, 1.0, 0.0, smooth=True)
+            streaks.append(g.math("MULTIPLY", g.math("MULTIPLY", line, prof), 1.0 - 0.1 * k))
+        wsum = g.maxall(streaks)
+        wk = g.math("MULTIPLY", g.math("MULTIPLY", wsum, g.math("MINIMUM", g.math("MULTIPLY", g.attr("bh_whisker"), 3.0), 1.0)),
+                    g.maprange(fz.outputs["Fac"], 0.35, 0.65, 0.45, 1.0))
+        C = g.mixc(C, (0.24, 0.35, 0.5), g.math("MULTIPLY", wk, spec.get("whisker_amt", 0.4)))
     # fold-scale curvature: valleys darker (cavity), denim ridges abrade, spandex whitens over curves
     cv = g.attr("convex")
     cav = g.maprange(cv, -1.0, 0.0, 0.62, 1.0)
