@@ -874,7 +874,145 @@ def _rib_collar(ob, body_obj, color, width):
     return co.name
 
 
-def _resolve_layers(ob, body_obj, clear=0.0022):
+def _conform_under(ob, body_obj, clear=0.004, feather=0.035):
+    """Layering, the other half: an inner layer conforms to the outer one. Where a worn garment
+    stands further out than the new outer garment's inner face allows, it is pressed inward along
+    the body normal (never below its own thickness off the body). Without this a fitted jacket over
+    a looser shirt copied every shirt fold as a lump (F022). Small sewn-on parts move rigidly.
+    (Pressing along the outer garment's normal instead was tried and was worse: near the A-pose
+    armpit the body's nearest point is ambiguous and half the shirt was pushed outward.)"""
+    from scipy.spatial import cKDTree
+    dg = bpy.context.evaluated_depsgraph_get()
+    lower = _lower_layers(ob, body_obj)
+    if not lower:
+        return 0
+    ev = ob.evaluated_get(dg)
+    bm = bmesh.new()
+    bm.from_mesh(ev.to_mesh())
+    ev.to_mesh_clear()
+    bm.transform(ob.matrix_world)
+    obvh = BVHTree.FromBMesh(bm)
+    bm.free()
+    body = CN.Surface(body_obj)
+    moved = 0
+    for o in lower:
+        me = o.data
+        if not len(me.vertices):
+            continue
+        sol = [md for md in o.modifiers if md.type == "SOLIDIFY"]
+        th = abs(sol[0].thickness) if sol else 0.001
+        M = np.array(o.matrix_world)
+        X = np.array([v.co[:] for v in me.vertices]) @ M[:3, :3].T + M[:3, 3]
+        rigid = len(X) < 300
+        pts = [X.mean(0)] if rigid else X
+        D = np.zeros((len(pts), 3))
+        for i, p in enumerate(pts):
+            p = Vector(p)
+            loc, n, _, _ = body.nearest(p, 0.08)
+            if loc is None:
+                continue
+            have = (p - loc).dot(n)
+            hit, _, _, _ = obvh.ray_cast(loc + n * 0.001, n, 0.12)
+            if hit is None:
+                continue
+            lim = (hit - loc).dot(n) - th - clear      # this layer's outer face must stay under
+            target = max(lim, th + 0.0015)
+            if have > target:
+                D[i] = -np.array(n) * (have - target)
+        if not np.any(D):
+            continue
+        if rigid:
+            o.matrix_world.translation = o.matrix_world.translation + Vector(D[0])
+            moved += 1
+            continue
+        # feather: the press fades out past the outer garment's edge (shirt tail below a jacket hem)
+        hitm = np.linalg.norm(D, axis=1) > 0
+        tree = cKDTree(X[hitm])
+        dd, jj = tree.query(X, distance_upper_bound=feather * 2)
+        Dh = D[hitm]
+        out = np.zeros_like(X)
+        for i in range(len(X)):
+            if hitm[i]:
+                out[i] = D[i]
+            elif np.isfinite(dd[i]):
+                out[i] = Dh[jj[i]] * math.exp(-(dd[i] / feather) ** 2)
+        Xn = X + out
+        Minv = np.linalg.inv(M)
+        Lc = Xn @ Minv[:3, :3].T + Minv[:3, 3]
+        me.vertices.foreach_set("co", Lc.astype(np.float32).ravel())
+        me.update()
+        moved += int(hitm.sum())
+    return moved
+
+
+def _lower_layers(ob, body_obj):
+    return [o for o in bpy.context.scene.objects if o is not ob and o.type == "MESH"
+            and (o.get("bh_garment") == body_obj.name or (o.parent and o.parent.get("bh_garment") == body_obj.name))
+            and o.parent is not ob]
+
+
+def _mask_covered_layers(ob, body_obj, reach=0.06, keep=0.015):
+    """Production layer culling (as for the body under clothes): faces of worn garments that the
+    new outer garment fully covers are hidden with a Mask modifier (vertex group 'bh_covered'),
+    so thin inner layers can never flicker through the outer one. A band `keep` wide is kept
+    visible inside every outer-garment edge (hem, cuffs, neckline) so nothing gaps. Non-destructive:
+    removing the outer garment means removing the 'LayerCull' modifier. (F022: after pressing, a
+    shirt still showed through a leather jacket's upper sleeves in 1-3 % of the surface.)"""
+    from scipy.spatial import cKDTree
+    dg = bpy.context.evaluated_depsgraph_get()
+    ev = ob.evaluated_get(dg)
+    bm = bmesh.new()
+    bm.from_mesh(ev.to_mesh())
+    ev.to_mesh_clear()
+    bm.transform(ob.matrix_world)
+    obvh = BVHTree.FromBMesh(bm)
+    bm.free()
+    body = CN.Surface(body_obj)
+    total = 0
+    for o in _lower_layers(ob, body_obj):
+        me = o.data
+        if len(me.vertices) < 300:                 # buttons, rivets: leave them (tiny, rigid)
+            continue
+        M = np.array(o.matrix_world)
+        X = np.array([v.co[:] for v in me.vertices]) @ M[:3, :3].T + M[:3, 3]
+        cov = np.zeros(len(X), bool)
+        for i, p in enumerate(X):
+            p = Vector(p)
+            loc, n, _, _ = body.nearest(p, 0.1)
+            if loc is None:
+                continue
+            hit, _, _, _ = obvh.ray_cast(p, n, reach)
+            if hit is None:                        # poking just through: the outer layer is inside
+                hit, _, _, _ = obvh.ray_cast(p, -n, 0.012)
+            if hit is None:
+                # body normals are ambiguous at the A-pose armpit/upper arm: also accept "under the
+                # outer surface" by its own (consistently outward) normal, if p projects inside a face
+                q, nq, _, dq = obvh.find_nearest(p, 0.04)
+                if q is not None:
+                    dv = p - q
+                    a = dv.dot(nq)
+                    hit = q if (a < 0.003 and (dv - nq * a).length < 0.004) else None
+            cov[i] = hit is not None
+        if not cov.any():
+            continue
+        # erode: keep a band visible near every uncovered vertex (outer-garment edges)
+        if (~cov).any():
+            d, _ = cKDTree(X[~cov]).query(X[cov])
+            ci = np.nonzero(cov)[0]
+            cov[ci[d < keep]] = False
+        vg = o.vertex_groups.get("bh_covered") or o.vertex_groups.new(name="bh_covered")
+        vg.remove(list(range(len(X))))
+        vg.add([int(i) for i in np.nonzero(cov)[0]], 1.0, "REPLACE")
+        mk = o.modifiers.get("LayerCull") or o.modifiers.new("LayerCull", "MASK")
+        mk.vertex_group = "bh_covered"
+        mk.invert_vertex_group = True
+        # mask before thickness/subdivision so the cut edge is solidified and smoothed
+        o.modifiers.move(o.modifiers.find("LayerCull"), 0)
+        total += int(cov.sum())
+    return total
+
+
+def _resolve_layers(ob, body_obj, clear=0.0022, span=1.0):
     """Layering: the new garment (incl. its folds) must clear every garment already on this body and
     their sewn-on parts (waistbands, belt loops, buttons) -- evaluated, i.e. with thickness."""
     dg = bpy.context.evaluated_depsgraph_get()
@@ -925,7 +1063,9 @@ def _resolve_layers(ob, body_obj, clear=0.0022):
     from scipy.spatial import cKDTree
     X = np.array([v.co[:] for v in me.vertices])
     tree = cKDTree(X[hit])
-    near = tree.query_ball_point(X, 0.09)
+    # span > 1 for stiff outer textiles (leather, denim jackets): they bridge the ridges of the layer
+    # beneath as a broad swell, not a local bump that copies a shirt seam (F022)
+    near = tree.query_ball_point(X, 0.09 * span)
     for i, nb in enumerate(near):
         if not nb:
             continue
@@ -933,7 +1073,7 @@ def _resolve_layers(ob, body_obj, clear=0.0022):
         d = np.linalg.norm(X[j] - X[i], axis=1)
         # fabric spans over a ridge: the lift decays over several cm (more above, where it hangs from)
         up = (X[j, 2] - X[i, 2]) < 0                    # this vertex is above the obstacle
-        w = np.exp(-d / np.where(up, 0.04, 0.02))
+        w = np.exp(-d / (np.where(up, 0.04, 0.02) * span))
         amt = float((disp[j] * w).max())
         if amt <= 0:
             continue

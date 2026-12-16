@@ -14,6 +14,7 @@ Rule: the product is the *skill*; a one-off render is not evidence. Every fix mu
 | date | milestone | result | commit |
 |---|---|---|---|
 | 12-15 | round 6 pattern engine | tee/jeans/shorts/skirt/hoodie sewn; 6 outfits | b4548d3 |
+| 12-15 | F022 push layering | leather jacket over shirt builds, seams closed | (this commit) |
 
 ## Current step
 (see bottom of file; update before every long job)
@@ -78,3 +79,21 @@ Rule: the product is the *skill*; a one-off render is not evidence. Every fix mu
 2. 7D shell-path geometry: bound edges, joint compression wrinkles; two-piece swimsuit.
 3. 7C: macro renders + lighting environments for every textile; texture-scale consistency check.
 4. Rig + pose tests; regenerate 6 benchmark outfits + 3 new ones; production pathway checks.
+
+## Session 4 (12-15)
+- Shirt: waist suppression fixed the tenting (F021); collar annular-sector leaf + interfacing.
+- Leather jacket over the shirt (kind="jacket"): failed 3 ways before working (F022). Fix =
+  "push" layering for outer/stiff garments: sew on the bare body against a thickened collider,
+  press worn layers under it (CL._conform_under, twice), lift with a stiffness-scaled feather,
+  cull covered inner faces (LayerCull mask). jacket9: seams closed, 350 s build.
+  Repro: `TMO=1500 SRC=work/pt_shirt_sec.blend ./batch.sh jacket9 '{"kind":"jacket","fit":"fitted",
+  "params":{"h":0.014,"max_quality":28}}' -0.7 0.0` (in /home/claude/full_proj).
+- Open on the jacket: leather reads as smooth/glossy vinyl with pillowy volume (roughness is
+  node-driven: default_value edits had no effect -> fix in fabrics "leather" graph); stand collar
+  tall and flared; one small shirt patch at a forearm; colour param appears ignored (renders mid brown).
+- `vc.py`, `r7/audit.py` now open .blend files with scripts off.
+
+## Next
+1. Summer dress (kind="dress", untested); structured trousers for the shirt outfit.
+2. Leather look (grain-driven roughness, crease lines), jacket collar height.
+3. 7D shell-path; 7C macro + lighting; rig/pose; benchmark regeneration.

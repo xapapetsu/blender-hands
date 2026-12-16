@@ -241,9 +241,13 @@ class Body:
                 pts.append(X @ M[:3, :3].T + M[:3, 3])
         if pts:
             X = np.concatenate(pts)
+            # a worn sleeve belongs to the arm: tagged non-arm, the shirt's sleeves and cuffs hanging
+            # beside the hips entered the torso hulls (+40 cm hip "girth", F022)
+            from scipy.spatial import cKDTree
+            nb = cKDTree(self.P[:self.n_body]).query(X)[1]
             self.P = np.r_[self.P, X]
-            self.is_arm = np.r_[self.is_arm, np.zeros(len(X), bool)]
-            self.t_arm = np.r_[self.t_arm, np.zeros(len(X))]
+            self.is_arm = np.r_[self.is_arm, self.is_arm[nb]]
+            self.t_arm = np.r_[self.t_arm, self.t_arm[nb]]
             self.cache = {k: v for k, v in self.cache.items() if k == "_bvh"}
 
     def bvh(self):
@@ -511,6 +515,8 @@ def _draft_top(B, fit="regular", length="hip", sleeve="short", neck="crew", g=No
     drop = {"fitted": -0.008, "regular": -0.004, "relaxed": 0.03, "oversized": 0.06}[fit]  # set-in seam at the acromion
     drop = o.get("shoulder_drop", drop)
     sw = g["sh_x"] + drop                            # half shoulder width (dropped for loose fits)
+    if o.get("strap_w"):                             # sleeveless with straps: shoulder = strap only
+        sw = o.get("strap_x", g["sh_x"] * 0.62) + o["strap_w"] / 2
     # side-neck point just outside the neck base (girth/2pi + clearance); neck/6+1.2 cm (a woven
     # bodice-block rule) put it ~1.8 cm off the neck and the collar stood off at the sides (F013)
     # side-neck point on the neck base (+2 mm): with the trapezius inflection (+0.4 cm) the collar
@@ -519,11 +525,16 @@ def _draft_top(B, fit="regular", length="hip", sleeve="short", neck="crew", g=No
     top_z = g["neck_side_z"] + 0.004               # side-neck point sits on the trapezius
     hem_z = {"crop": m["waist"] - 0.02, "waist": m["waist"] - 0.06,
              "hip": m["crotch"] + 0.36 * (m["waist"] - m["crotch"]),
-             "long": m["crotch"] + 0.08}[length]
+             "long": m["crotch"] + 0.08, "knee": m["knee"] + 0.03, "midi": m["knee"] - 0.12,
+             "maxi": m["ankle"] + 0.06}[length]
     Lb = top_z - hem_z
     # the hem must clear the hips it sits on (+ ease), else the tee rides up and bunches
-    hem_ease = {"fitted": 0.03, "regular": 0.07, "relaxed": 0.12, "oversized": 0.2}[fit]
-    hw_hem = max(hw, (max(B.girth(hem_z), B.girth(hem_z + 0.03)) + hem_ease) / 4)
+    hem_ease = {"fitted": 0.03, "regular": 0.07, "relaxed": 0.12, "oversized": 0.2}[fit] + o.get("hem_ease_add", 0.0)
+    if hem_z < m["crotch"] - 0.02:
+        # dresses below the crotch: the hem must clear the stride (legs) - use the hip girth + flare
+        hw_hem = max(hw, (B.girth(m["hip"]) + hem_ease) / 4) + o.get("flare", 0.0) * (m["hip"] - hem_z)
+    else:
+        hw_hem = max(hw, (max(B.girth(hem_z), B.girth(hem_z + 0.03)) + hem_ease) / 4)
     zs, fr, bk = g["_prof"]
 
     def surf_len(prof):
@@ -537,7 +548,7 @@ def _draft_top(B, fit="regular", length="hip", sleeve="short", neck="crew", g=No
     y_top = Lb
     y_ua = y_top - ss - ad
     fnd = {"crew": 0.062, "scoop": 0.13, "v": 0.15, "shirt": 0.05}[neck] * s
-    bnd = 0.022 * s
+    bnd = o.get("back_neck_drop", 0.022) * s
 
     # waist suppression (woven shirts): the side seam curves in at the waist towards the measured
     # waist girth + ease instead of running straight from underarm to hem (a straight side seam lets
@@ -694,6 +705,8 @@ def _draft_top(B, fit="regular", length="hip", sleeve="short", neck="crew", g=No
             "sleeve_bicep": 2 * sw2, "sleeve_hem": 2 * float(np.abs(half[0][1][:, 0]).max()),
             "cap_len": polylen(capR_) + polylen(capL_), "shoulder_x": sw, "_arm_girth": AG,
             "cap_top_shift": dl, "armhole_front": fA, "armhole_back": bA}
+    if o.get("sleeveless"):
+        return [front, back], info
     return [front, back] + sleeves, info
 
 
@@ -701,7 +714,8 @@ def _draft_top(B, fit="regular", length="hip", sleeve="short", neck="crew", g=No
 def arrange_top(B, panels, info, gap=0.03):
     m = B.m
     cx = m["cx"]
-    front, back, sl_L, sl_R = panels
+    front, back = panels[:2]
+    sleeves_ = [(q, k) for q, k in zip(panels[2:4], ("L", "R"))]
     hem_z = info["hem_z"]
 
     def torso_map(which):
@@ -735,7 +749,7 @@ def arrange_top(B, panels, info, gap=0.03):
     front.place = torso_map("front")
     back.place = torso_map("back")
 
-    for panel, key in ((sl_L, "L"), (sl_R, "R")):
+    for panel, key in sleeves_:
         a = m["arms"][key]
         C = np.array(a["centerline"])
         arc = np.array(a["arc"])
@@ -935,25 +949,31 @@ def build_garment(name, panels, seams, B, h=0.012, seed=1, attach=None):
         a_.data.foreach_set("value", uva[:, col_].copy())
     ob = bpy.data.objects.new(name, me)
     bpy.context.scene.collection.objects.link(ob)
-    ob["_bh_layered"] = any(o.name.startswith("_bh_layer_") for o in bpy.data.objects)
+    ob["_bh_layered"] = any(o.name.startswith("_bh_layer_") for o in bpy.data.objects) or \
+        getattr(B, "layer_gap", 0.0) > 0
     return ob, {"pairs": pairs, "seg": seg_global, "sew_edges": len(sew), "uv": np.array(uv), "pid": np.array(pid)}
 
 
 def sew_simulate(ob, B, mech, frames=115, sew_frames=55, collider_obj=None, quality=10, pin_idx=None,
                  callback=None, mass_scale=1.0, stiff_scale=1.0, stiff_group=None, shrink=None,
-                 bend_group=None):
+                 bend_group=None, max_quality=45):
     """Sewing-spring cloth simulation: gravity off while the seams close, then on to settle."""
     sc = bpy.context.scene
     gsm, ten, comp, shear, bend, fric, damp, thick, kind = mech
     collider = collider_obj or B.obj
     col = collider.modifiers.get("Collision") or collider.modifiers.new("Collision", "COLLISION")
-    collider.collision.thickness_outer = 0.0025
+    # layer_gap: an outer layer built "push" style (no stand-ins) keeps clear of the worn layers
+    # by a thicker body shell; _resolve_layers then lifts it exactly onto them (F022)
+    collider.collision.thickness_outer = 0.0025 + getattr(B, "layer_gap", 0.0)
     collider.collision.thickness_inner = 0.006
     collider.collision.cloth_friction = fric
     cl = ob.modifiers.new("Cloth", "CLOTH")
     s = cl.settings
     # stiff cloth needs more sub-steps or it tunnels through colliders (E002/F017)
-    s.quality = int(min(45, max(quality, 10 * math.sqrt(max(bend, 1e-3) / 50.0))))
+    # budget: bending stable at quality q is ~50*(q/10)^2 (E002/F017); clamp bend to the budget
+    bend = min(bend, 50.0 * (max_quality / 10.0) ** 2)
+    s.bending_stiffness = bend
+    s.quality = int(min(max_quality, max(quality, 10 * math.sqrt(max(bend, 1e-3) / 50.0))))
     # mass per vertex from areal density (kg/m^2 * area / verts); Blender expects kg per vertex
     area = sum(p.area for p in ob.data.polygons)
     # Blender's cloth presets are calibrated per vertex at ~1 cm resolution (cotton: 0.3, 15, 0.5);
@@ -1128,8 +1148,12 @@ def pattern_garment(body, kind="tee", fit="regular", fabric=None, color=None, na
     # shell); after welding the exact evaluated layers are cleared by CL._resolve_layers.
     worn = [o for o in bpy.data.objects if o.type == "MESH" and o.get("bh_garment") == body_obj.name] \
         if p.get("layer", True) else []
+    # stiff/outer garments (jackets) built over stand-ins jammed and crumpled (F022): the seams can't
+    # close while the cloth is pinned between two colliders. "push" mode sews against a thickened
+    # body shell instead and lifts onto the worn layers afterwards.
+    collide = p.get("layer_collide", kind not in ("jacket",))
     stand = []
-    for o in worn:
+    for o in (worn if collide else []):
         # only the garment body collides during the drape: its sewn-on parts (bands 1-2 mm proud,
         # belt loops, buttons, rivets) snagged the cloth into ridges; _resolve_layers clears them after
         for src in [o]:
@@ -1146,7 +1170,22 @@ def pattern_garment(body, kind="tee", fit="regular", fabric=None, color=None, na
     try:
         with CL._NoMask(body_obj):
             B = Body(body_obj)
-            B.add_layers(worn)
+            # push mode arranges on the bare body: panels arranged over the worn layers' hulls start
+            # with seam gaps too wide for a stiff textile to close (sleeves stayed unsewn, F022)
+            if collide:
+                B.add_layers(worn)
+            elif worn:
+                # the worn layers then conform under it (CL._conform_under) and it is lifted onto them
+                B.layer_gap = float(p.get("layer_gap", 0.005))
+            # opt-in measured layering allowance (adds the full hull growth -- too much for loose
+            # shirts under fitted jackets, which compress them; tried in F022, off by default)
+            if worn and not collide and p.get("layer_ease"):
+                BL = Body(body_obj)
+                BL.add_layers(worn)
+                m_ = B.m
+                add = {k: max(0.0, BL.girth(m_[k]) - B.girth(m_[k])) + 2 * math.pi * B.layer_gap
+                       for k in ("bust", "waist", "hip")}
+                p["_layer_ease"] = add
             res = PD.make(kind, B, fit, fabric, color, name or kind.capitalize(), p)
     finally:
         for st in stand:
@@ -1154,6 +1193,8 @@ def pattern_garment(body, kind="tee", fit="regular", fabric=None, color=None, na
             bpy.data.objects.remove(st)
             bpy.data.meshes.remove(me_c)
     res["layered_over"] = [o.name for o in worn]
+    if p.get("_layer_ease"):
+        res["layer_ease_mm"] = {k: round(v * 1000, 1) for k, v in p["_layer_ease"].items()}
     if p.get("mask_body", True) and res.get("_covered") is not None:
         res["masked_body_verts"] = CL._mask_covered(body_obj, res["_covered"])
     res.pop("_covered", None)

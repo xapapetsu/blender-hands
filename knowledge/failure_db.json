@@ -388,5 +388,29 @@
   "validation": "clay full sheet: balloon gone, defined waist front and back",
   "confidence": "confirmed (A/B)",
   "status": "validated"
+ },
+ {
+  "id": "F022",
+  "symptom": "stiff outer garment (leather jacket) over a worn shirt: seams never close, jacket crumples into a mass at the chest/shoulders; once fixed, it copied the shirt's folds as round lumps and the shirt showed through as white patches",
+  "categories": [
+   "layering",
+   "jackets",
+   "outerwear",
+   "stiff textiles"
+  ],
+  "root_cause": "(1) the cloth was pinned between two colliders (body + shirt stand-in) and the high-bending leather could not be pulled shut by sewing springs; (2) arranging on the layered hulls gave seam gaps too wide to close (worn sleeves were tagged non-arm, so the shirt's sleeves entered the torso hulls: +22 cm waist 'girth'); (3) a static inner layer never conforms, so the outer layer was pushed over every fold; (4) subdivision pulls coarse outer tubes inward between vertices",
+  "repro": "pattern_garment kind=jacket fit=fitted over pt_shirt_sec (shirt regular poplin), h 0.014, max_quality 28",
+  "failed_fixes": [
+   "build with stand-ins (sleeves open 57-177 mm)",
+   "arrange on layered hulls (sleeves never sewn, cape)",
+   "measured layering ease = full hull growth (+10/+22 cm): balloon, sleeves unsewn, 21 min build",
+   "sleeve ease +5 cm: underarm seam open",
+   "press the inner layer along the OUTER garment's normal: ambiguous body normals at the A-pose armpit pushed half the shirt outward (worse)"
+  ],
+  "fix": "'push' layering for stiff/outer garments (default for kind=jacket, param layer_collide): arrange and sew on the bare body against a body collider thickened by layer_gap (5 mm); then CL._conform_under presses worn layers under the new garment along the body normal (twice: after weld and against the final solidified+subdivided surface); _resolve_layers lifts the outer layer with a stiffness-scaled feather span (_layer_span: 1 for knits .. 2.5 for leather) and clear 3.5 mm; CL._mask_covered_layers culls fully covered inner-layer faces with a non-destructive 'LayerCull' Mask modifier (1.5 cm visible band at every outer edge). Body.add_layers now tags worn-sleeve points as arm",
+  "prevention": "outer garments never sew while sandwiched between colliders; inner layers conform; covered inner geometry is culled like the body under clothes",
+  "validation": "jacket9: seams closed (mean gap 1.31 mm, no seam > 3 mm), no lumps, shirt tail/collar visible, material-ID render shows only one small residual patch at a forearm (was ~10 patches); build 350 s (was >20 min, failed)",
+  "confidence": "confirmed (A/B, material-ID renders)",
+  "status": "validated for jacket-over-shirt; residual small forearm poke near the shirt cuff"
  }
 ]
