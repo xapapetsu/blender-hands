@@ -564,6 +564,10 @@ def _support(ob, body_obj, m):
     return w
 
 
+CARRY_GOAL = 0.7          # sleeve goal while the pose is keyed in (see F028)
+CARRY_RELEASE = 0.26      # pin_stiffness after the settle: 0.7 x 0.26 = 0.18, the old holding force
+
+
 @command(mutates=True)
 def pose_test(body="Head", pose="walk", frames_in=30, settle=25, quality=8):
     """Rig (if needed), pose, and re-simulate every garment on the body. Returns timings."""
@@ -575,6 +579,7 @@ def pose_test(body="Head", pose="walk", frames_in=30, settle=25, quality=8):
         rig_body(body)
     rig = bpy.data.objects[RIG]
     P, m, is_arm, t_arm = _body_pts(body_obj)
+    J_rest = _joints(P, m, is_arm)
     # front sign: the bust is in front of the spine
     for md in body_obj.modifiers:                 # feet are masked under shoes: unmask first
         if md.type == "MASK":
@@ -672,14 +677,19 @@ def pose_test(body="Head", pose="walk", frames_in=30, settle=25, quality=8):
         pin = _support(ob, body_obj, m)
         # sleeves: a soft goal along the arms (0.18) so a stiff sleeve is carried by the arm instead of
         # being left behind while the arm tunnels out of it (leather jacket, arm_raise)
-        pin = np.maximum(pin, 0.18 * is_arm[nn].astype(float))
+        # Carry-then-release (F028): the goal is 0.7 while the arm moves and pin_stiffness is
+        # keyed down to 0.26 over the settle, which leaves the same ~0.18 holding force as before at
+        # the result frame. A constant 0.18 could not carry a stiff sleeve through a 120 deg arm
+        # raise: the arm tunnelled out of both the leather sleeve and the shirt sleeve, which ended
+        # up as crumpled cap sleeves. Weights >= 0.999 are hard pins and pin_stiffness leaves them alone.
+        pin = np.maximum(pin, CARRY_GOAL * is_arm[nn].astype(float))
         # trouser legs: same soft goal along the legs (knees broke through stretch denim at 118 deg of
         # knee flexion: the skin outran the cloth). Not for skirts/dresses, which must swing free.
         Xz = X[:, 2]
         if Xz.max() < m["waist"] + 0.06 and getattr(ob, "get", None) and ob.get("bh_kind") not in ("skirt",) \
                 and "skirt" not in ob.name.lower():
             legw = W_body[nn][:, [names.index(n) for n in ("thigh_L", "thigh_R", "shin_L", "shin_R")]].sum(1)
-            pin = np.maximum(pin, 0.15 * np.clip(legw, 0, 1))
+            pin = np.maximum(pin, (0.15 / CARRY_RELEASE) * np.clip(legw, 0, 1))  # 0.15 after release
         pg = ob.vertex_groups.get("bh_pin") or ob.vertex_groups.new(name="bh_pin")
         for i in np.nonzero(pin > 0.02)[0]:
             pg.add([int(i)], float(pin[i]), "REPLACE")
@@ -727,8 +737,31 @@ def pose_test(body="Head", pose="walk", frames_in=30, settle=25, quality=8):
         s.tension_stiffness = s.compression_stiffness = ten
         s.shear_stiffness = shear
         s.bending_stiffness = min(bend, 50.0 * (s.quality / 10.0) ** 2)
+        # Armhole relief (F029): on an arm raise the bodice under the arm is compressed hard and a
+        # very stiff textile (leather, bend 242) buckled into sharp serrated fins along the armhole
+        # seam, finer than the mesh can resolve. Around the shoulder joints bending drops to 35 % so
+        # it folds in rounded ridges. Only for the very stiff ones (bend > 60).
+        if ranks_pre.get(ob.name, 0) >= 1 and s.bending_stiffness > 60.0:
+            dsh = np.minimum(np.linalg.norm(X - J_rest["shoulder_L"], axis=1),
+                             np.linalg.norm(X - J_rest["shoulder_R"], axis=1))
+            wb = 0.35 + 0.65 * np.clip((dsh - 0.10) / 0.06, 0.0, 1.0)
+            # only at the sides: softened across the chest, the front yoke seam folded flat into a
+            # sharp crease and the lining showed through along it (pose21)
+            lat = np.clip((np.abs(X[:, 0] - m["cx"]) - 0.10) / 0.04, 0.0, 1.0)
+            wb = 1.0 - (1.0 - wb) * lat
+            bg = ob.vertex_groups.get("bh_bendrel") or ob.vertex_groups.new(name="bh_bendrel")
+            for i in range(len(wb)):
+                bg.add([i], float(wb[i]), "REPLACE")
+            s.vertex_group_bending = "bh_bendrel"
+            s.bending_stiffness_max = s.bending_stiffness
+            s.bending_stiffness = 0.0
         s.air_damping = 1.0
         s.vertex_group_mass = "bh_pin"
+        s.pin_stiffness = 1.0
+        f_rel = 1 + frames_in
+        s.keyframe_insert("pin_stiffness", frame=f_rel)
+        s.pin_stiffness = CARRY_RELEASE
+        s.keyframe_insert("pin_stiffness", frame=f_rel + max(settle - 6, 4))
         s.pin_stiffness = 1.0
         cl.collision_settings.use_collision = True
         # garment-on-garment margins must fit inside the as-built layer clearance (~2-3 mm after

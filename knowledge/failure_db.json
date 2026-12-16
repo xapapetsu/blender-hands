@@ -545,5 +545,43 @@
   "validation": "pending",
   "confidence": "medium (cause located in the body deformation, mechanism not yet fixed)",
   "status": "open"
+ },
+ {
+  "id": "F028",
+  "symptom": "Leather jacket over shirt, arm raise: both sleeves collapse into crumpled cap sleeves; the arms come out bare",
+  "categories": [
+   "posing",
+   "cloth",
+   "sleeves"
+  ],
+  "root_cause": "A constant 0.18 sleeve goal could not carry a stiff sleeve (leather bend 242, quality 22) through a 120 deg arm raise in 40 frames. The arm tunnelled out of the sleeve, and the shirt sleeve with it. Not a skeleton error (rig audit passed).",
+  "repro": "r7/bench n8_jacket_shirt_jeans + posetest arm_raise (pose15)",
+  "failed_fixes": [],
+  "fix": "Carry-then-release: arm goal 0.7 while the pose is keyed in, pin_stiffness keyed from 1.0 down to 0.26 over the settle (0.7 x 0.26 = the old 0.18 at the result frame). Hard pins (>= 0.999) are unaffected. Leg goal raised to 0.15/0.26 so its final value is unchanged.",
+  "prevention": "Any pose that moves a limb far: the goal must carry the garment during the motion, then release it to drape",
+  "validation": "pose19: both sleeves follow the arms to the wrist in all four views",
+  "confidence": "high",
+  "status": "fixed"
+ },
+ {
+  "id": "F029",
+  "symptom": "Leather jacket arm raise (after F028): sharp serrated fins along the armhole seams, and specks of the light lining showing at the back armholes",
+  "categories": [
+   "posing",
+   "cloth",
+   "solidify",
+   "leather"
+  ],
+  "root_cause": "The bodice under the raised arm is compressed hard. A very stiff textile (bend 242) buckles into folds sharper than the mesh resolves; Solidify then inverts at those folds and the inner lining shell pokes out. layercheck had flagged it as shirt poke-through (0.67 %), but the specks were the jacket's own lining.",
+  "repro": "pose19_n8_arm_raise close-up (vc.py z -0.5..0.12)",
+  "failed_fixes": [
+   "Post-freeze outer-layer lift (_resolve_layers on the posed jacket): it opened a slit along the front yoke line with the lining visible, and poke-through went up to 1.56 %. Reverted.",
+   "Bending relief round the whole shoulder area (35 %): fins softened, but the front yoke seam folded flat into a crease and the lining showed along it (pose21)"
+  ],
+  "fix": "Bending relief only at the sides: for tops with bend > 60, bending falls to 35 % within 10 cm of the shoulder joints (ramping back by 16 cm) and only where |x - cx| > 10 cm (full by 14 cm). Uses vertex_group_bending with bending_stiffness 0 and _max = the build value.",
+  "prevention": "Specks in an inner-layer colour can be the garment's own lining: check the materials before blaming layering. Never lift posed geometry along one height (seams line up with it).",
+  "validation": "pose22: no slit, no lining specks, only one small rounded fold at the back armpit; layercheck 0.66 % (p95 3.3 mm), concentrated at the collar where the shirt collar sits outside by design. Regression poses: see PROGRESS.",
+  "confidence": "medium",
+  "status": "fixed-pending-regression"
  }
 ]
