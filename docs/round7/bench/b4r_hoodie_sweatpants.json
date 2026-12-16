@@ -1,0 +1,21 @@
+{
+ "items": [
+  {
+   "object": "Trousers",
+   "seams_closed": true,
+   "seam_gap_mean_mm": 0.33,
+   "secs": 415.6
+  },
+  {
+   "object": "Hoodie",
+   "seams_closed": true,
+   "seam_gap_mean_mm": 1.24,
+   "layer_pushed": 4,
+   "secs": 286.7
+  },
+  {
+   "secs": 46.6
+  }
+ ],
+ "build_secs": 749.0
+}

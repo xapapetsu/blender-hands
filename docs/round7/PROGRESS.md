@@ -130,7 +130,37 @@ Rule: the product is the *skill*; a one-off render is not evidence. Every fix mu
   under 20 s. Bench script: /tmp/shell7d.py (copy in r7 if needed).
 - E003: shader compression wrinkles rejected (opt-in only).
 
+## Session 8 (12-16) — benchmark regeneration
+- Lighting sheet (studio/overcast/sunset) for the 5 new round-7 outfits: materials hold up; leather
+  reads best in overcast, glossy under the studio key.
+- Drop-shoulder fix: past the acromion the shoulder line follows the arm (drop_slope 0.75) - the
+  oversized tee's shoulder "horns" are gone (bench b2 -> b2r).
+- Crease limited to tailoring wovens (fleece sweatpants had none to get).
+- Benchmark (r7/bench, scripts + timings in docs/round7/bench/): all 9 outfits build with seams
+  closed, fixed studio 700 px / 20 spp, clay mannequin body.
+
+| outfit | build | notes |
+|---|---|---|
+| b1 grey tee + fitted jeans | 447 s | tee boxy/stiff vs round 6 drape-path tee |
+| b2 oversized tee + shorts | 528 s | horns fixed; still boxy; dark smudge on chest |
+| b3 sweatshirt + skirt | 495 s | rib collar reads as a mock-neck; skirt good |
+| b4 hoodie + sweatpants | 702 s | hood front edges lie as flaps on the shoulders; no ankle cuffs |
+| b5 athletic (shell) | 86 s | unchanged from round 6 |
+| b6 swimsuit (shell) | 25 s | unchanged |
+| n7 shirt + trousers | 533 s | creases, break; collar points rounded |
+| n8 jacket + shirt + jeans | 1221 s | push layering; leather glossy in studio |
+| n9 summer dress | 88 s | clean A-line, thin straps; hem curls at fine mesh |
+
+- HONEST FINDING: pattern-built knit tees (b1, b2) read stiffer and boxier than the round-6
+  drape-path tees, although every measured metric improved (sleeve weft 1.0, seams closed, collar
+  stand-off). Likely the library jersey bending/compression and the straight hem clearance.
+  Top priority next.
+- Round-6 sheets used the full character (skin, hair); round-7 sheets use the clay mannequin
+  (hair on full sheets risks OOM). Same studio, different body shading.
+- Concurrent renders share /tmp/blender_hands/*.png and OOM: never render two sheets at once.
+
 ## Next
-1. 7C lighting environments + macro for each textile; collar points. 2. Rig/pose; benchmark regen.
+1. Knit tee stiffness (A/B library jersey vs legacy mech on the tee; hem clearance).
+2. Hood flaps, sweatshirt collar height, sweatpant cuffs. 3. Rig/pose tests.
 2. Leather look (grain-driven roughness, crease lines), jacket collar height.
 3. 7D shell-path; 7C macro + lighting; rig/pose; benchmark regeneration.

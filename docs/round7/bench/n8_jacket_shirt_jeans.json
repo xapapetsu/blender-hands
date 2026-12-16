@@ -1,0 +1,28 @@
+{
+ "items": [
+  {
+   "object": "Jeans",
+   "seams_closed": true,
+   "seam_gap_mean_mm": 0.37,
+   "secs": 638.0
+  },
+  {
+   "object": "Shirt",
+   "seams_closed": true,
+   "seam_gap_mean_mm": 0.55,
+   "layer_pushed": 6,
+   "secs": 127.4
+  },
+  {
+   "object": "Jacket",
+   "seams_closed": true,
+   "seam_gap_mean_mm": 1.32,
+   "layer_pushed": 228,
+   "secs": 401.7
+  },
+  {
+   "secs": 54.0
+  }
+ ],
+ "build_secs": 1221.3
+}

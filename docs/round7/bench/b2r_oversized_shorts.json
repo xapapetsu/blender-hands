@@ -1,0 +1,21 @@
+{
+ "items": [
+  {
+   "object": "Shorts",
+   "seams_closed": true,
+   "seam_gap_mean_mm": 0.25,
+   "secs": 386.8
+  },
+  {
+   "object": "Tee",
+   "seams_closed": true,
+   "seam_gap_mean_mm": 0.9,
+   "layer_pushed": 0,
+   "secs": 87.8
+  },
+  {
+   "secs": 52.9
+  }
+ ],
+ "build_secs": 527.6
+}

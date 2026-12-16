@@ -581,8 +581,13 @@ def _draft_top(B, fit="regular", length="hip", sleeve="short", neck="crew", g=No
         # carries a pleat of excess from shoulder to underarm)
         y_ua = y_top - ss - ad
         neckc = bezier((nw, y_top), (nw, y_top - neck_drop * 0.55), (nw * 0.55, y_top - neck_drop), (0, y_top - neck_drop), 16)
+        # dropped shoulders: past the acromion the shoulder line follows the arm down (A-pose arm ~40-45
+        # deg) instead of continuing at the shoulder slope -- otherwise the seam end stands off the arm
+        # as a stiff "horn" on oversized tees (bench b2)
+        ext_drop = max(0.0, drop) * o.get("drop_slope", 0.75)
+        y_sh = y_top - ss - ext_drop
         arm = bezier((hw, y_ua), (sw + (hw - sw) * 0.15 - scoop, y_ua + 0.004), (sw - scoop * 1.4, y_ua + ad * 0.35),
-                     (sw, y_top - ss), 20)
+                     (sw, y_sh), 20)
         if o.get("shirttail"):
             # curved shirt-tail hem: dips at CF/CB, rises to the side seams
             dip, rise = o["shirttail"]
@@ -600,7 +605,8 @@ def _draft_top(B, fit="regular", length="hip", sleeve="short", neck="crew", g=No
         half = [("hem_C", hemc),
                 ("side", side_curve(hw_hem, hemc[-1, 1], hw, y_ua)),
                 ("armhole", arm),
-                ("shoulder", np.array([[sw, y_top - ss], [nw, y_top]])),
+                ("shoulder", np.array([[sw, y_sh], [sw - max(0.0, drop), y_top - ss * (sw - max(0.0, drop) - nw) / max(sw - nw, 1e-6)], [nw, y_top]])
+                 if drop > 0.005 else np.array([[sw, y_top - ss], [nw, y_top]])),
                 ("neck" if split_neck else "neck_C", neckc)]
         return mirror_half(half)
     front = Panel("front", bodice(fnd, L_front, scoop=o.get("front_scoop", 0.012) * s))
