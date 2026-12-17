@@ -85,7 +85,7 @@ Run any step list without an MCP client: `python tests/drive.py /tmp/out @tests/
 - Picking uses the base mesh (the cage), not the modifier result. That matches Blender's default but can feel off when Subdivision is high.
 - `loop_cut` places evenly spaced cuts. `slide` only works for a single cut, and there's no edge slide yet.
 - The sculpt brushes are simple vertex-falloff brushes, not Blender's sculpt engine. Use Remesh first so there's enough geometry.
-- Ideas for later: live viewport capture in the GUI (`gpu.offscreen`), spin/screw/curve tools, a "draw a stroke in screen space" variant of sculpt and knife, and depth/normal passes from `look` for finer judgement.
+- Ideas for later: spin/screw/curve tools, a "draw a stroke in screen space" variant of sculpt and knife, and depth/normal passes from `look` for finer judgement.
 
 ---
 
@@ -152,3 +152,13 @@ Studies: `knowledge/face_study.md`, `knowledge/clothing_study.md` (with a table 
 | `edit(action='flag')`, `select(method='sharp')` | crease, sharp and seam flags on edges; select edges sharper than an angle |
 | `measure`, `garment_audit`, `textiles` (list / drape_test), `pose_rig` | point distances, deep garment forensics, the textile library and its virtual drape test, keyframing the body rig |
 | `hands_command` | call any add-on command by name; `name='list'` lists them all |
+
+# Shape keys, rigs, animation and the live viewport
+
+| Tool | Purpose |
+|---|---|
+| `shape_key` (list / add / activate / set / remove / mirror / reset) | blendshapes, expressions, correctives. While a key other than Basis is active, every mesh tool (transform, sculpt, select by position...) edits that key and leaves the Basis alone, as Edit Mode does; topology changes are refused until Basis is active again |
+| `armature` (build / info / pose / skin) | bones from world-space head/tail points with parents, connect, roll and deform flags; pose and key bones in degrees; bind meshes with automatic, envelope or empty weights and report vertices left unweighted |
+| `animate` (key / list / interpolation / clear / range / render) | key transforms, pose bones and shape-key values; list keys from Blender 5's layered actions; interpolation and easing; frame range, fps and playhead; render the range to an H.264 .mp4 or PNG frames with the output settings restored |
+| `viewport` | screenshot of the user's own 3D View as they see it (shading, overlays, selection), optionally after setting shading, a view or framing an object |
+| `ops_call` | now reports the objects an operator created or removed, with the names Blender gave them |

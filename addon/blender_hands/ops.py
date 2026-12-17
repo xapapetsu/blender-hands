@@ -12,6 +12,7 @@ import os
 
 import bmesh
 import bpy
+import numpy as np
 from mathutils import Euler, Matrix, Vector
 from mathutils.kdtree import KDTree
 
@@ -62,16 +63,60 @@ def _obj(name=None):
     return obj
 
 
+_KEYED = {}   # id(bm) -> (shape key name, basis coords, (verts, edges, faces)) while a key is edited
+
+
+def _active_key(obj):
+    """The shape key the mesh tools should edit: the active one, unless it is the reference
+    (Basis) key. None when there are no shape keys or the Basis is active."""
+    keys = obj.data.shape_keys if obj.type == "MESH" else None
+    if keys is None or obj.active_shape_key_index <= 0:
+        return None
+    kb = obj.active_shape_key
+    return None if kb is None or kb == keys.reference_key else kb
+
+
 def _bm(obj):
+    """BMesh of the object for the mesh tools. With a non-Basis shape key active the vertices sit
+    where that key puts them, and _commit writes them back into the key, as Edit Mode does."""
     bm = bmesh.new()
     bm.from_mesh(obj.data)
     bm.verts.ensure_lookup_table()
     bm.edges.ensure_lookup_table()
     bm.faces.ensure_lookup_table()
+    kb = _active_key(obj)
+    if kb is not None:
+        n = len(bm.verts)
+        basis = np.empty(n * 3, np.float32)
+        obj.data.vertices.foreach_get("co", basis)
+        co = np.empty(n * 3, np.float32)
+        kb.data.foreach_get("co", co)
+        co = co.reshape(-1, 3)
+        for v, c in zip(bm.verts, co):
+            v.co = c
+        _KEYED[id(bm)] = (kb.name, basis.reshape(-1, 3), (n, len(bm.edges), len(bm.faces)))
+    else:
+        _KEYED.pop(id(bm), None)
     return bm
 
 
 def _commit(obj, bm):
+    keyed = _KEYED.pop(id(bm), None)
+    if keyed is not None:
+        name, basis, counts = keyed
+        if (len(bm.verts), len(bm.edges), len(bm.faces)) != counts:
+            bm.free()
+            raise ValueError(f"shape key '{name}' is active: shape keys can only move vertices. Make "
+                             "topology changes on the Basis (shape_key action=activate, name='Basis')")
+        moved = np.array([v.co[:] for v in bm.verts], np.float32)
+        for v, c in zip(bm.verts, basis):        # the Basis keeps its shape
+            v.co = c
+        bm.normal_update()
+        bm.to_mesh(obj.data)
+        obj.data.shape_keys.key_blocks[name].data.foreach_set("co", moved.ravel())
+        obj.data.update()
+        bm.free()
+        return
     bm.normal_update()
     bm.to_mesh(obj.data)
     obj.data.update()
@@ -1446,4 +1491,4 @@ def list_commands():
 
 # ---------------------------------------------------------------- extension modules
 # (imported last so they can register commands with @command)
-from . import api, nodetools, hairtools, shape, present, clothing, fabrics, shoes, patterns, garment_qc, realtime, textiles, posing, textile_macro, uvbake  # noqa: E402,F401
+from . import api, nodetools, hairtools, shape, present, clothing, fabrics, shoes, patterns, garment_qc, realtime, textiles, posing, textile_macro, uvbake, animrig  # noqa: E402,F401

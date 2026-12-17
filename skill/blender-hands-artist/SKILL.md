@@ -20,6 +20,10 @@ You drive a live Blender through the Blender Hands MCP tools. Work the way an ar
 - Block out big forms first, then refine. Prefer lathe/sweep/modifiers over vertex pushing when the form allows it.
 - Scene setup: `add_object` also makes cameras, lights (aim them with `target`), empties and text. `save(action=import|open|new|append)` brings models and .blend data in.
 - Hard edges: `select(method='sharp')` then `edit(action='flag', crease=1 | sharp=True | seam=True)`.
+- `viewport` shows what the user sees in their own Blender window: use it when they refer to something on their screen.
+- Expressions and correctives: `shape_key(action='add', name=...)` makes the key active, then the normal mesh tools sculpt it; `shape_key(action='activate', name='Basis')` before any topology change.
+- Rigs: `armature(action='build', bones=[{name, head, tail, parent}])` with world-space points, `armature(action='skin', meshes=[...])`, then check `unweighted_verts`; `armature(action='pose')` and `animate(action='key', bone=...)` to test deformation.
+- Animation: `animate` keys, lists (Blender 5 actions have no `action.fcurves`), sets interpolation and renders .mp4. `ops_call` replies list the objects it created, with their real names.
 - Texturing: `uv(action='unwrap')` (smart needs no seams; angle_based/conformal/minimum_stretch need them, and say so when they fail), then `uv(action='report')` and read its picture: overlaps red, flipped blue, stretch and texel density in numbers. `bake` writes NORMAL/AO/DIFFUSE/... maps, `sources=[high-poly]` for a high-to-low normal bake, `connect=True` to wire the result into the material.
 
 ## 2. Likeness heads (reference sheet → textured, groomed head)

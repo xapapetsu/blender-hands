@@ -206,6 +206,7 @@ def ops_call(op, props=None, mode=None, object=None, area_type="VIEW_3D", select
     if others and obj is None:
         raise ValueError("selected= needs an active object: pass object=")
     sel = [obj] + others if obj is not None else []
+    before = {o.as_pointer(): o.name for o in bpy.data.objects}
     if obj is not None:
         for o in bpy.context.view_layer.objects:
             o.select_set(o in sel)
@@ -225,7 +226,19 @@ def ops_call(op, props=None, mode=None, object=None, area_type="VIEW_3D", select
                 bpy.ops.object.mode_set(mode="OBJECT")
             except RuntimeError:
                 pass
-    return {"op": op, "result": sorted(res)}
+    out = {"op": op, "result": sorted(res)}
+    # report what the operator made or deleted: Blender picks the names (a new curve is
+    # "BézierCurve", a new area light "Area"), so the next call can't guess them
+    after = {o.as_pointer(): o for o in bpy.data.objects}
+    new = [o for p, o in after.items() if p not in before]
+    if new:
+        out["created"] = [{"name": o.name, "type": o.type} for o in new]
+    gone = [n for p, n in before.items() if p not in after]
+    if gone:
+        out["removed"] = gone
+    act = bpy.context.view_layer.objects.active
+    out["active"] = act.name if act else None
+    return out
 
 
 @command()

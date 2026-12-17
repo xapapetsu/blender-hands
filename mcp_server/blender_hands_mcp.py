@@ -570,6 +570,107 @@ def bake(object: Optional[str] = None, type: str = "NORMAL", size: int = 1024, p
 
 
 @_tool()
+def shape_key(action: str = "list", object: Optional[str] = None, name: Optional[str] = None,
+              from_mix: bool = False, value: Optional[float] = None, min: Optional[float] = None,
+              max: Optional[float] = None, vertex_group: Optional[str] = None,
+              relative_to: Optional[str] = None, mute: Optional[bool] = None, topology: bool = False):
+    """Shape keys (blendshapes, expressions, correctives). While a key other than Basis is active,
+    EVERY mesh tool (transform, sculpt, select by position, set_position...) edits that key and
+    leaves the Basis alone, as Edit Mode does; topology changes are refused until you activate
+    Basis again. action: list (each key's value, range, vertex group, moved vertex count) ·
+    add (name; creates Basis first; the new key becomes active) · activate (name; 'Basis' = edit the
+    mesh itself) · set (name; value, min, max, vertex_group, relative_to, mute) · remove (name) ·
+    mirror (name: flip across X; topology=True for asymmetric meshes) · reset (name: back to Basis).
+    Animate a key's value with animate(action='key', shape_key=..., value=...)."""
+    return _txt(_call("shape_key", action=action, object=object, name=name, from_mix=from_mix, value=value,
+                      min=min, max=max, vertex_group=vertex_group, relative_to=relative_to, mute=mute,
+                      topology=topology))
+
+
+@_tool()
+def armature(action: str = "info", name: str = "Armature", bones: Optional[object] = None,
+             location: Optional[list[float]] = None, remove: Optional[list[str]] = None,
+             frame: Optional[int] = None, reset: bool = False, meshes: Optional[list[str]] = None,
+             method: str = "auto"):
+    """Rigs. action:
+    build: create or extend armature `name`. bones=[{name, head:[x,y,z], tail:[x,y,z] (world space),
+    parent, connect, roll_deg, deform}]; existing bones are updated; remove=[bone names].
+    info: bones in world space (head, tail, parent, deform) and their pose.
+    pose: bones={bone: {rotation_deg:[x,y,z] (the bone's own axes), location, scale}}; frame= also
+    keys them; reset=True clears the pose first.
+    skin: bind meshes=[...] with method auto (bone heat weights) | envelope | empty (empty groups);
+    reports vertices left without weights.
+    For the body rig built from landmarks use rig_body / pose_rig instead."""
+    if action == "build":
+        return _txt(_call("armature_build", name=name, bones=bones, location=location, remove=remove))
+    if action == "info":
+        return _txt(_call("armature_info", name=name))
+    if action == "pose":
+        return _txt(_call("armature_pose", name=name, bones=bones, frame=frame, reset=reset))
+    if action == "skin":
+        return _txt(_call("armature_skin", name=name, meshes=meshes, method=method))
+    raise ValueError(f"unknown action {action}: build | info | pose | skin")
+
+
+@_tool()
+def animate(action: str = "list", object: Optional[str] = None, frame: Optional[int] = None,
+            location: Optional[list[float]] = None, rotation_deg: Optional[list[float]] = None,
+            scale: Optional[list[float]] = None, bone: Optional[str] = None, shape_key: Optional[str] = None,
+            value: Optional[float] = None, interpolation: Optional[str] = None, easing: Optional[str] = None,
+            frames: Optional[list[int]] = None, path: Optional[str] = None, start: Optional[int] = None,
+            end: Optional[int] = None, fps: Optional[int] = None, format: str = "mp4",
+            camera: Optional[str] = None, engine: Optional[str] = None, samples: Optional[int] = None,
+            resolution_percentage: Optional[int] = None):
+    """Animation. action:
+    key: at `frame`, set and key the object's location / rotation_deg / scale, or a pose bone's
+    (bone=), or a shape key's value (shape_key=, value=); interpolation for the new keys.
+    list: every animated channel of the object and its shape keys, with keys [frame, value, interp].
+    interpolation: CONSTANT | LINEAR | BEZIER | SINE | QUAD | CUBIC | EXPO | BACK | BOUNCE | ELASTIC
+    (+ easing AUTO | EASE_IN | EASE_OUT | EASE_IN_OUT) on its keys; frames=[a, b] and path='rotation'
+    narrow it down. clear: delete keys (path= narrows). range: start, end, fps, frame (moves the
+    playhead and evaluates the scene there). render: render start..end to path, format mp4 (H.264)
+    or png frames, through camera; output settings are restored afterwards.
+    Any other property: rna(action='keyframe', path=...)."""
+    if action == "key":
+        return _txt(_call("animate_key", object=object, frame=frame, location=location, rotation_deg=rotation_deg,
+                          scale=scale, bone=bone, shape_key=shape_key, value=value, interpolation=interpolation))
+    if action == "list":
+        return _txt(_call("animate_list", object=object))
+    if action == "interpolation":
+        return _txt(_call("animate_interpolation", object=object, interpolation=interpolation or "BEZIER",
+                          easing=easing, frames=frames, path=path))
+    if action == "clear":
+        return _txt(_call("animate_clear", object=object, path=path))
+    if action == "range":
+        return _txt(_call("animate_range", start=start, end=end, fps=fps, frame=frame))
+    if action == "render":
+        if not path:
+            raise ValueError("render needs path (a .mp4 file, or a prefix for png frames)")
+        return _txt(_call("animate_render", path=path, format=format, start=start, end=end, camera=camera,
+                          engine=engine, samples=samples, resolution_percentage=resolution_percentage))
+    raise ValueError(f"unknown action {action}: key | list | interpolation | clear | range | render")
+
+
+@_tool()
+def viewport(shading: Optional[str] = None, view: Optional[str] = None, frame_object: Optional[str] = None,
+             max_size: int = 1600):
+    """See the user's own Blender window: a screenshot of their 3D View exactly as they see it
+    (their shading, overlays, selection, edit mode). Optionally first set shading (WIREFRAME |
+    SOLID | MATERIAL | RENDERED), view (front | back | left | right | top | bottom | camera) or
+    frame_object, which changes the user's view too. Needs a GUI Blender; use look otherwise."""
+    r = _call("viewport_capture", shading=shading, view=view, frame_object=frame_object, max_size=max_size)
+    png = base64.b64decode(r.pop("png_b64"))
+    im = PILImage.open(io.BytesIO(png))
+    if max(im.size) > max_size:
+        im.thumbnail((max_size, max_size))
+        buf = io.BytesIO()
+        im.convert("RGB").save(buf, "PNG")
+        png = buf.getvalue()
+        r["sent_size"] = list(im.size)
+    return [Image(data=png, format="png"), _txt(r)]
+
+
+@_tool()
 def measure(a: list[float], b: list[float]):
     """Distance and delta between two world points (e.g. surface_point values from pick, or
     selection_center values)."""
@@ -668,7 +769,9 @@ def ops_call(op: str, props: Optional[dict] = None, mode: Optional[str] = None, 
     `object` is the active object; `selected` adds other selected objects, for operators that work
     from the selection onto the active one: object.parent_set (children in selected, parent as
     object; type ARMATURE_AUTO for automatic weights), object.make_links_data (copy materials /
-    modifiers to selected), object.data_transfer, object.join, constraint_add_with_targets."""
+    modifiers to selected), object.data_transfer, object.join, constraint_add_with_targets.
+    The reply lists the objects the operator created or removed (Blender picks their names) and
+    the active object."""
     return _txt(_call("ops_call", op=op, props=props, mode=mode, object=object, area_type=area_type,
                       select_all_in_edit=select_all_in_edit, selected=selected))
 
