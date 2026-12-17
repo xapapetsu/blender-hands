@@ -636,8 +636,8 @@
   "failed_fixes": [],
   "fix": "posing.pose_test adds a TRIANGULATE modifier at the end of each parent garment's stack while parts are bound and frozen (after subdivision: no visible change), and removes it after the freeze. Unbound parts are reported in info['unbound_parts'] instead of being skipped silently. Drawcord curves are converted to meshes so they follow too.",
   "prevention": "Never swallow a bind failure: check modifier.is_bound and report it",
-  "validation": "Bind test: cuff_R is_bound False -> True with the triangulated target; pose rerun: see PROGRESS",
+  "validation": "Bind test: cuff_R is_bound False -> True with the triangulated target; pose rerun: see PROGRESS. Pose reruns n8 walk, n8 arm raise and b4 walk: unbound_parts [] in all three; no floating cuff.",
   "confidence": "high",
-  "status": "fixed-pending-pose"
+  "status": "fixed"
  }
 ]

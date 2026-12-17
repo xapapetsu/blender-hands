@@ -26,11 +26,11 @@ C = not production ready.
 | 1 | tee + jeans | A | walk, arm raise, crouch: clean | denim wear and whiskers (F030); tee hem layering fixed (session 10) |
 | 2 | oversized tee + denim shorts | B | not pose-tested | whiskers on the shorts read slightly strong at full-body scale |
 | 3 | sweatshirt + A-line skirt | B | not pose-tested | sweatshirt shoulders slightly boxy; skirt clean |
-| 4 | hoodie + joggers | C | walk: hood tilts to one side, shoulder peaks (F027) | hood folds down symmetrically (F026); joggers have eyelets and drawcords tucked under the hoodie. Hood neckline is not yet right (no CF V, too low and flat): parked until it is rebuilt against the user's reference photos (knowledge/hoodie_reference.md). Shoulder peaks in walk (F027) |
+| 4 | hoodie + joggers | C | walk: hood tilts to one side, shoulder peaks (F027), a tucked cord pokes through the pocket (cords are parts, not colliders) | hood folds down symmetrically (F026); joggers have eyelets and drawcords tucked under the hoodie. Hood neckline is not yet right (no CF V, too low and flat): parked until it is rebuilt against the user's reference photos (knowledge/hoodie_reference.md). Shoulder peaks in walk (F027) |
 | 5 | leggings + sports bra + socks | B | crouch: clean | little change this round; heel tab of the runner sticks out in the crouch |
 | 6 | one-piece swimsuit | B | not pose-tested | little change this round |
 | 7 | tailored shirt + wool trousers | B | not pose-tested | buttonholes, label, pressed crease. The shirt collar still stands a little off the neck (F025), and one collar point lifts ~2 cm in profile (F031) |
-| 8 | leather jacket + shirt + jeans | B | arm raise clean; walk: shoulder peaks (F027) | arm raise simulates cleanly (F028/F029); satin-matte leather (7C). Shoulder peaks in walk (F027); jeans hems bunch on the boots |
+| 8 | leather jacket + shirt + jeans | B | arm raise clean (after F032); walk: shoulder peaks (F027) | arm raise simulates cleanly (F028/F029); satin-matte leather (7C). Shoulder peaks in walk (F027); jeans hems bunch on the boots |
 | 9 | summer dress | A | walk clean; sit: seat bunching | sit: some bunching at the seat (it predates this round's posing changes, verified pixel-identical) |
 
 ## Per capability
