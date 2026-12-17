@@ -3,8 +3,9 @@
     python scripts/build_addon.py            # (re)write the zip at the repo root
     python scripts/build_addon.py --check    # exit 1 if the committed zip is out of date
 
-The zip is deterministic (sorted entries, fixed timestamps), so --check compares bytes and
-can run in CI or a pre-commit hook to stop a stale zip from being committed again.
+The zip is deterministic (sorted entries, fixed timestamps, LF line endings in text files
+whatever the checkout uses), so --check compares bytes and can run in CI or a pre-commit
+hook to stop a stale zip from being committed again.
 """
 import argparse
 import io
@@ -18,6 +19,7 @@ OUT = os.path.join(ROOT, "blender_hands_addon.zip")
 EPOCH = (2020, 1, 1, 0, 0, 0)
 SKIP_DIRS = {"__pycache__"}
 SKIP_EXT = {".pyc", ".pyo", ".blend1"}
+TEXT_EXT = {".py", ".json", ".md", ".txt", ".toml", ".cfg", ".ini", ".glsl", ".osl"}
 
 
 def _files():
@@ -37,8 +39,12 @@ def build_bytes():
             info = zipfile.ZipInfo(arc, date_time=EPOCH)
             info.compress_type = zipfile.ZIP_DEFLATED
             info.external_attr = 0o644 << 16
+            info.create_system = 3  # Unix (matches the mode above); zipfile defaults to the host OS
             with open(full, "rb") as fh:
-                zf.writestr(info, fh.read())
+                data = fh.read()
+            if os.path.splitext(full)[1].lower() in TEXT_EXT:
+                data = data.replace(b"\r\n", b"\n")  # git autocrlf checkouts (Windows) use CRLF
+            zf.writestr(info, data)
     return buf.getvalue()
 
 
