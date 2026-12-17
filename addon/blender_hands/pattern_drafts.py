@@ -504,7 +504,27 @@ def arrange_shirt_collar(B, stand, leaf, front, back):
         # folded down over the outside of the stand, rolling out onto the shoulders
         down = -d + np.c_[rad * 0.3, np.zeros(len(V))]     # falls close over the stand (0.6 rolled it out)
         down /= np.linalg.norm(down, axis=1, keepdims=True)
-        return top + np.c_[rad * 0.0035, np.zeros(len(V))] + down * V[:, 1:2]
+        out = top + np.c_[rad * 0.0035, np.zeros(len(V))] + down * V[:, 1:2]
+        # collar points (7E): the leaf runs past the stand ends at the CF. at() clamps xf to [0, 1],
+        # so all of that point fabric started stacked on the CF end and sprang out during the sim as
+        # a curled flap in front of the chin. Lay the overshoot down the chest instead, slightly back
+        # toward its own side, where a pressed collar point lies.
+        for end, sel in ((0.0, xf < 0), (1.0, xf > 1)):
+            if not sel.any():
+                continue
+            o = (np.abs(xf[sel] - end) * Lc)[:, None]
+            A0, r0, d0 = at(np.array([end]))
+            A1, _, _ = at(np.array([abs(end - 0.03)]))
+            into = (A1 - A0)[0]
+            into[2] = 0
+            into /= np.linalg.norm(into) + 1e-9
+            dn = -d0[0] + np.r_[r0[0] * 0.3, 0.0]
+            dn /= np.linalg.norm(dn)
+            dirn = dn * 0.8 + into * 0.6       # 0.35: the two points met at the CF and one stood up
+            dirn /= np.linalg.norm(dirn)
+            base = A0[0] + d0[0] * stand.meta["h"] + np.r_[r0[0] * 0.0055, 0.0]
+            out[sel] = base + dn * V[sel, 1:2] + dirn * o
+        return out
     stand.place = fs
     leaf.place = fl
 
@@ -538,9 +558,21 @@ def _shirt_details(ob, B, panels, fabric, color, name, hem, s):
     front_idx = np.nonzero((pid == kf) & (np.abs(pu) < 0.006))[0]
     ys = np.arange(ytop_f - 0.075 * s, float(pv[pid == kf].min()) + 0.1 * s, -0.09 * s)
     bmat = _button_material()
+    from . import finishing as FN
+    from . import textiles as _TX
+    base_c = tuple(color[:3]) if color else FB.FABRICS.get(
+        _TX.TEXTILES.get(fabric, {}).get("shader", fabric), FB.FABRICS["twill"])["color"]
+    thr = FN.thread_material(f"{name}_bh_thread", tuple(min(1.0, c * 1.08) for c in base_c))
+    slit = FN._flat_material(f"{name}_bh_slit", tuple(c * 0.2 for c in base_c), 0.9)
     for i, y in enumerate(ys):
         j = front_idx[np.argmin(np.abs(pv[front_idx] - y))]
         parts.append(_button(f"{name}_button{i}", X[j], N[j], bmat, ob, lift=PT.mech_of(fabric)[7] * 3 + 0.0012))
+        # 7E: vertical buttonhole on the placket, the button sitting over it (button 11 mm + 3 mm)
+        parts.append(FN.buttonhole(f"{name}_buttonhole{i}", X[j], N[j], (0, 0, 1), thr, slit, ob,
+                                   length=0.014 * s, width=0.003,
+                                   # on top of the placket patch (lift 0.7 mm + 2 x fabric thickness)
+                                   lift=PT.mech_of(fabric)[7] * 2.5 + 0.0011))
+    parts.append(FN.neck_label(ob, pid, pu, pv, kb, s, PT.mech_of(fabric)[7], name))
     return [p for p in parts if p]
 
 
@@ -818,6 +850,13 @@ def make_top(kind, B, fit, fabric, color, name, p):
         finfo["parts"] += _shirt_details(ob, B, panels, fabric, color, name, hem, s_)
     if kind == "hoodie" and p.get("pocket", True):
         finfo["parts"].append(_kangaroo_pocket(ob, B, fabric, color, name))
+    if kind in ("tee", "longsleeve", "sweatshirt", "hoodie") and p.get("label", True):
+        # 7E: woven neck label inside the centre back
+        from . import finishing as FN
+        me_ = ob.data
+        gv_ = lambda k_: np.array([d.value for d in me_.attributes[k_].data])
+        finfo["parts"].append(FN.neck_label(ob, gv_("panel").astype(int), gv_("pu"), gv_("pv"),
+                                            [q.name for q in panels].index("back"), s_, mech[7], name))
     import json as _json
     ob["bh_draft"] = _json.dumps({k: (float(v) if isinstance(v, (float, np.floating)) else v)
                                   for k, v in info.items() if isinstance(v, (int, float, str, np.floating))})

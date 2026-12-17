@@ -605,5 +605,23 @@
   "validation": "work/pt_jeanswear3 close-up: fanned whiskers rising toward the hip, symmetric; faded thighs, knees and seat",
   "confidence": "high",
   "status": "fixed"
+ },
+ {
+  "id": "F031",
+  "symptom": "Button-up shirt: collar points curl forward off the chest as a flap in front of the chin (hidden under the jacket in the bench outfit)",
+  "categories": [
+   "arrangement",
+   "collar"
+  ],
+  "root_cause": "arrange_shirt_collar maps the leaf by its fraction along the neckline, and at() clamps that fraction to [0, 1]. The collar-point extension past the stand ends therefore started stacked on the CF end and sprang out during the sim.",
+  "repro": "pattern_garment shirt, studio close-up z -0.24..0.02 (side view)",
+  "failed_fixes": [
+   "Overshoot laid down the chest at 0.35 toward its own side: points fold down but meet at the CF, and one side stands up (asymmetric)"
+  ],
+  "fix": "Overshoot points are placed from the stand end: down the chest (0.8) plus back toward their own side (0.6), times the overshoot length",
+  "prevention": "Any arrangement that maps pattern coordinates through a clamped parameter must handle the out-of-range part explicitly (it stacks otherwise)",
+  "validation": "work/pt_shirtcol2: collar symmetric, points down on the chest; one point still lifts ~2 cm in profile (open)",
+  "confidence": "medium",
+  "status": "improved"
  }
 ]

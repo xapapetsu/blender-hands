@@ -267,3 +267,12 @@ Rule: the product is the *skill*; a one-off render is not evidence. Every fix mu
   bright zigzag (hardware material, 7E).
 - Denim wear (F030): placed thigh/knee/seat fade plus per-pixel fanned whiskers. Sheet:
   r7_denim_wear.jpg. Rule: marks finer than ~3 edge lengths go in the shader.
+
+## Session 14 — item 5 (7E finishing)
+- finishing.py: buttonholes (shirt), bartacks (jeans), woven neck labels (tops, shirt), eyelets +
+  drawcords (joggers). Collar points fixed (F031): no more curled flap, symmetric; one point
+  still lifts ~2 cm in profile.
+- Bug found and fixed: a shirt built without a colour crashed in the buttonhole code.
+- Regression: tee_regular, hoodie_relaxed, jeans, trousers_tailored PASS.
+- Not done: hood drawcords (hoodie parked), jeans back leather patch.
+- Sheet: docs/round7/r7_finishing.jpg. Next: item 6 final pass.

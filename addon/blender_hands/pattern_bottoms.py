@@ -373,6 +373,12 @@ def make_trousers(kind, B, fit, fabric, color, name, p):
             gu, gv, gc, gth = CN.grain_coords(Xm, B.m, lab, armf)
             finfo["parts"] += CN.jeans_hardware(ob, B.m, gu, gv, gth, wbw, ob.data.materials[0], name,
                                                 band_top=0.0012 + mech[7] * 2.4 + 0.0004)
+            from . import finishing as FN                 # 7E: bartacks at the stress points
+            finfo["parts"] += FN.jeans_bartacks(ob, panels, s, name)
+    if jogger and p.get("drawcord", True):
+        from . import finishing as FN                     # 7E: eyelets + drawcord on the waistband
+        ztop_ = float(np.max([v.co.z for v in ob.data.vertices]))
+        finfo["parts"] += FN.waist_drawcord(ob, B.m, ztop_, wbw, 0.0012 + mech[7] * 3.0, name, s)
     res = {"object": ob.name, "kind": kind, "cut": cut, "fabric": fabric, "verts": len(ob.data.vertices),
            "sewing_edges": data["sew_edges"], **sim, **finfo}
     res["_covered"] = PD._covered(B, ob, hd)

@@ -150,3 +150,16 @@ builds clothing, why each step exists, and the defects each step prevents. It re
 - Posing: garments are simulated in the neutral A-pose. The pathway for poses is: rig the body
   (auto armature from landmarks), animate A-pose → target pose over 30 frames, and run the cloth with
   the sewn garment as the start state.
+
+## 8. Manufacturing details (7E, finishing.py)
+Every detail is a real-scale part parented to its garment and placed by pattern coordinates
+(pu/pv/panel), so it lands on the same construction point whatever the drape.
+- **Buttonholes:** 14 x 3 mm satin-stitched, vertical on the placket, ON TOP of the placket patch
+  (lift = 2.5 x fabric thickness + 1.1 mm; measured from the shirt they were buried).
+- **Bartacks** (jeans): back pocket top corners, front pocket end at the side seam, fly J bottom.
+- **Woven neck label:** 45 x 20 mm inside the CB, 2 cm below the neck, on tees, longsleeves,
+  sweatshirts, hoodies and shirts. Banded ground, no lettering.
+- **Joggers:** metal eyelets 2.2 cm either side of the CF on the waistband, and cords 24 cm long
+  with 18 mm tips. A cord bows out over the band, drifts toward the other cord, and has a slight
+  wave; a straight drop reads as a rigid rod.
+- **Collar points (F031):** arrange the leaf overshoot down the chest and back toward its own side.
