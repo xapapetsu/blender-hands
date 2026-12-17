@@ -1,6 +1,6 @@
 """Run Blender Hands without a UI:
 
-    blender -b --factory-startup --python headless.py -- --port 9876 [--file scene.blend]
+    blender -b --factory-startup --python headless.py -- --port 9876 [--file scene.blend] [--token SECRET]
 
 (or, with the `bpy` pip module:  python headless.py --port 9876)
 """
@@ -20,6 +20,8 @@ ap = argparse.ArgumentParser()
 ap.add_argument("--port", type=int, default=9876)
 ap.add_argument("--file", default=None)
 ap.add_argument("--keep-default-scene", action="store_true")
+ap.add_argument("--token", default=None,
+                help="shared secret every request must carry (default: $BLENDER_HANDS_TOKEN, else none)")
 args = ap.parse_args(argv)
 
 if args.file:
@@ -28,7 +30,7 @@ elif not args.keep_default_scene:
     for ob in list(bpy.data.objects):
         bpy.data.objects.remove(ob, do_unlink=True)
 
-server.start(port=args.port)
+server.start(port=args.port, token=args.token)
 try:
     while True:
         if server.process_jobs() == 0:

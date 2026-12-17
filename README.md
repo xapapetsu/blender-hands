@@ -46,6 +46,17 @@ Design choices:
    ```json
    {"mcpServers": {"blender-hands": {"command": "python", "args": ["/path/to/mcp_server/blender_hands_mcp.py"]}}}
    ```
+4. **Optional but recommended: set a token.** Blender's server runs any command it receives, `run_python` included, from any program on the machine. With a token it refuses requests that don't carry it. Pick a random string and set it on both sides:
+   - Blender: Preferences → Add-ons → Blender Hands → **Token** (or `headless.py --token SECRET`, or `BLENDER_HANDS_TOKEN` in Blender's environment).
+   - MCP server: `BLENDER_HANDS_TOKEN=SECRET` in its environment, e.g. `claude mcp add blender-hands -e BLENDER_HANDS_TOKEN=SECRET -- python ...`, or an `"env"` block in `claude_desktop_config.json`.
+
+   The sidebar panel shows whether the running server requires a token.
+
+**Long commands.** The MCP server waits up to 30 minutes for a reply (`BLENDER_HANDS_TIMEOUT`, in seconds). If a command runs longer it reports a timeout and does **not** send the command again, because Blender is most likely still working on it.
+
+**Hair grooming from the add-on zip.** `hair(action="groom")` and `hair(action="check")` use the repo's `likeness` package, which the zip doesn't include. They work when Blender runs `headless.py` from a checkout, or when `BLENDER_HANDS_REPO` points at the checkout; otherwise they say so.
+
+**Rebuilding the add-on zip.** `blender_hands_addon.zip` is built from `addon/blender_hands/`. After changing the add-on, run `python scripts/build_addon.py`; `python scripts/build_addon.py --check` fails if the committed zip is out of date.
 
 ## Example session (`tests/mug_steps.json` builds the mug in `tests/mug_result.png`)
 
