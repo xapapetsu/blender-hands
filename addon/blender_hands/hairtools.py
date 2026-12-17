@@ -12,9 +12,32 @@ import numpy as np
 from .nodetools import asset_append, set_modifier_inputs
 from .ops import _obj, command
 
-_REPO = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", ".."))
-if os.path.isdir(os.path.join(_REPO, "likeness")) and _REPO not in sys.path:
-    sys.path.insert(0, _REPO)
+# hair_groom_procedural and hair_check use the repo's `likeness` package, which is not part of
+# the installable add-on (it needs numpy, scipy and matplotlib, which Blender doesn't bundle).
+# It is found when Blender runs the add-on straight from a repo checkout (headless.py), or
+# through BLENDER_HANDS_REPO pointing at the checkout.
+_REPOS = [p for p in (os.environ.get("BLENDER_HANDS_REPO"),
+                      os.path.abspath(os.path.join(os.path.dirname(__file__), "..", ".."))) if p]
+
+
+def _likeness(module):
+    """Import likeness.<module>, or explain how to make it available."""
+    import importlib
+    for repo in _REPOS:
+        if os.path.isdir(os.path.join(repo, "likeness")) and repo not in sys.path:
+            sys.path.insert(0, repo)
+            break
+    try:
+        return importlib.import_module(f"likeness.{module}")
+    except ModuleNotFoundError as e:
+        if e.name and e.name.split(".")[0] == "likeness":
+            raise RuntimeError(
+                "this command needs the blender-hands repo's `likeness` package, which the add-on "
+                "zip doesn't include. Run Blender with headless.py from a checkout of the repo, or "
+                "set BLENDER_HANDS_REPO to the checkout's folder before starting Blender.") from None
+        raise RuntimeError(
+            f"likeness.{module} needs the Python package '{e.name}', which this Blender's Python "
+            f"doesn't have. Install it into Blender's Python (python -m pip install {e.name}).") from None
 
 
 def _write_strands(curves, strands, radius=None, attrs=None):
@@ -72,8 +95,8 @@ def hair_groom_procedural(surface, landmarks_npy, name="Hair", guides=900, densi
                           root_radius=0.00008, profile_shape=0.35, dynamics=False, seed=7):
     """Sectioned shag guides from the likeness groom, interpolated and styled with Blender's
     procedural hair nodes. density: children per square metre of scalp."""
-    from likeness import hair as HG  # repo module
-    from likeness import regions as RG
+    HG = _likeness("hair")
+    RG = _likeness("regions")
     head = _obj(surface)
     target = np.load(landmarks_npy)
     # scalp mask on the surface drives where children may grow (soft edge at the hairline)
@@ -111,5 +134,4 @@ def hair_groom_procedural(surface, landmarks_npy, name="Hair", guides=900, densi
 
 @command()
 def hair_check(object, surface):
-    from likeness import groom_check
-    return groom_check.check(bpy.data.objects[object], _obj(surface))
+    return _likeness("groom_check").check(bpy.data.objects[object], _obj(surface))

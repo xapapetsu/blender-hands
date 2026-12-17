@@ -1,7 +1,8 @@
 """MCP bridge: exposes Blender Hands to an AI client (Claude Desktop, Claude Code, ...).
 
 Run:  python blender_hands_mcp.py            (talks to Blender on 127.0.0.1:9876)
-Env:  BLENDER_HANDS_HOST, BLENDER_HANDS_PORT
+Env:  BLENDER_HANDS_HOST, BLENDER_HANDS_PORT,
+      BLENDER_HANDS_TOKEN (shared secret; must match Blender's), BLENDER_HANDS_TIMEOUT (s, default 1800)
 
 The loop it is built for:  look -> point (pick / box_select) -> act -> look again.
 """
@@ -24,6 +25,9 @@ except ImportError:  # mcp 1.x
 
 HOST = os.environ.get("BLENDER_HANDS_HOST", "127.0.0.1")
 PORT = int(os.environ.get("BLENDER_HANDS_PORT", "9876"))
+TOKEN = os.environ.get("BLENDER_HANDS_TOKEN") or None   # must match the token Blender's server uses
+CONNECT_TIMEOUT = 10.0
+REPLY_TIMEOUT = float(os.environ.get("BLENDER_HANDS_TIMEOUT", "1800"))  # seconds to wait for one command
 
 INSTRUCTIONS = """You are modeling in a live Blender scene the way a person does in Edit Mode.
 Work in a loop: LOOK at the model, POINT at what you want (pick a pixel / drag a box in a view
@@ -42,17 +46,45 @@ _buf = b""
 _next_id = 0
 
 
+def _drop_socket():
+    global _sock, _buf
+    if _sock is not None:
+        try:
+            _sock.close()
+        except OSError:
+            pass
+    _sock, _buf = None, b""
+
+
 def _call(cmd, **params):
+    """Send one command and wait for its reply.
+
+    A command is re-sent only when it cannot have run: the reused connection had gone stale
+    (Blender restarted, or the server was stopped and started) and failed before any reply
+    arrived. A timeout is never retried, because Blender is most likely still working on the
+    command, and sending it again would run it twice.
+    """
     global _sock, _buf, _next_id
     params = {k: v for k, v in params.items() if v is not None}
     with _lock:
+        _next_id += 1
+        req = {"id": _next_id, "cmd": cmd, "params": params}
+        if TOKEN:
+            req["token"] = TOKEN
+        payload = (json.dumps(req) + "\n").encode()
         for attempt in range(2):
+            fresh = _sock is None
+            if fresh:
+                try:
+                    _sock = socket.create_connection((HOST, PORT), timeout=CONNECT_TIMEOUT)
+                except OSError:
+                    _drop_socket()
+                    raise RuntimeError(f"Can't reach Blender on {HOST}:{PORT}. Start the add-on server "
+                                       "(View3D sidebar > Hands > Start) or run headless.py.") from None
+                _sock.settimeout(REPLY_TIMEOUT)
+                _buf = b""
             try:
-                if _sock is None:
-                    _sock = socket.create_connection((HOST, PORT), timeout=300)
-                    _buf = b""
-                _next_id += 1
-                _sock.sendall((json.dumps({"id": _next_id, "cmd": cmd, "params": params}) + "\n").encode())
+                _sock.sendall(payload)
                 while b"\n" not in _buf:
                     chunk = _sock.recv(1 << 20)
                     if not chunk:
@@ -60,11 +92,21 @@ def _call(cmd, **params):
                     _buf += chunk
                 line, _buf = _buf.split(b"\n", 1)
                 break
-            except (OSError, ConnectionError):
-                _sock = None
-                if attempt == 1:
-                    raise RuntimeError(f"Can't reach Blender on {HOST}:{PORT}. Start the add-on server "
-                                       "(View3D sidebar > Hands > Start) or run headless.py.")
+            except socket.timeout:
+                # Don't resend: the command is probably still running. Drop the connection so
+                # its late reply can't be read as the answer to a later command.
+                _drop_socket()
+                raise RuntimeError(
+                    f"'{cmd}' got no reply from Blender within {REPLY_TIMEOUT:.0f} s. It may still be "
+                    "running; later commands will wait behind it. It was not sent again. For long "
+                    "renders or simulations, raise BLENDER_HANDS_TIMEOUT.") from None
+            except (OSError, ConnectionError) as e:
+                _drop_socket()
+                if fresh or attempt == 1:
+                    raise RuntimeError(f"Lost the connection to Blender on {HOST}:{PORT} while running "
+                                       f"'{cmd}' ({e}). Check whether the command took effect before "
+                                       "retrying.") from None
+                # stale reused connection: reconnect and send once more
     resp = json.loads(line)
     if not resp.get("ok"):
         raise RuntimeError(resp.get("error", "unknown error"))
