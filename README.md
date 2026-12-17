@@ -184,3 +184,17 @@ Studies: `knowledge/face_study.md`, `knowledge/clothing_study.md` (with a table 
 | `save` options / export_options | pass the exporter's own settings (Y-up, apply modifiers, one animation per clip, morph targets, Draco, FBX axes...) and list them; exports also cover .ply, .usd(z) and .abc, and a .glb reply lists what the file holds |
 | `mesh_report` | now also gives surface area and, for closed meshes, volume, in world space |
 | `rna` | list items now show their settings, not just their type; credentials (tokens, passwords) are never echoed |
+
+# Game characters, stage 1: the base body
+
+The goal is new characters at the standard of current game characters: an all-quad body, a full rig, expression shape keys, hair cards, layered skin and fitted outfits. Stage 1 is the body.
+
+Setup, once: `python likeness/pipeline/fetch_body.py` downloads MakeHuman's CC0 base mesh and 1,130 of its shape targets and packs them into `likeness/assets/makehuman_targets.npz` (28 MB; the raw files and the pack are git-ignored). Blender needs `BLENDER_HANDS_REPO` set to the checkout, as for the hair tools.
+
+| Tool | Purpose |
+|---|---|
+| `character` new | the MakeHuman hm08 body (13,380 vertices, all quads, UVs, A-pose, feet on the ground, Subdivision) shaped with MakeHuman's own weighting of its macro targets: gender, age, muscle, weight, height, proportions, breast size and firmness, and an african / asian / caucasian blend. Comes with eyeballs (procedural iris and pupil under a clear cornea), teeth, tongue, and alpha-card lashes and brows, each its own object parented to the body, in a collection of its own. `height_m` sets an exact height |
+| `character` shape | change the macro values or any of the 255 detail sliders (MakeHuman's modelling and measurement modifiers: nose, mouth, eyes, ears, chin, cheeks, head, torso, hips, bust, waist, limbs...). Values merge; a slider at 0 is removed. Every shape key moves by the same offset, so sculpts and expressions survive, and the parts refit |
+| `character` info / sliders | the current values, and the slider list by group |
+
+The shape is stored on the body as JSON (`["bh_character"]`), so it can be changed later. Next stages: the rig (Rigify fitted to MakeHuman's joint helpers), expression and corrective shape keys, hair cards, skin and eye shading, fitted outfits.

@@ -809,6 +809,39 @@ def marker(action: str = "list", name: Optional[str] = None, frame: Optional[int
 
 
 @_tool()
+def character(action: str = "new", name: str = "Character", object: Optional[str] = None,
+              body: Optional[dict] = None, sliders: Optional[dict] = None, height_m: Optional[float] = None,
+              location: Optional[list] = None, eye_color: Optional[str] = None, skin_color: Optional[str] = None,
+              hair_color: Optional[str] = None, reset: bool = False, filter: Optional[str] = None):
+    """Game-character base bodies: the CC0 MakeHuman body (13k quads, UVs, A-pose, feet on the ground),
+    shaped by MakeHuman's own targets, with eyes (iris, pupil, clear cornea), teeth, tongue and
+    alpha-card lashes and brows that refit whenever the shape changes. Needs the repo's assets:
+    python likeness/pipeline/fetch_body.py.
+    action: new (name, body, sliders, height_m, location, eye_color/skin_color/hair_color as hex
+    like '3d6b8a') · shape (object: the body or any part; body/sliders merge into the current values,
+    a slider at 0 is removed, reset=True starts from the defaults; every shape key moves by the same
+    offset, so sculpts and expressions survive) · info (object) · sliders (filter: a word such as
+    'nose' or a group: lists the 255 detail sliders).
+    body: gender 0 female..1 male, age (0.5 = 25 y, 1 = 90 y, 0.1875 = 11 y), muscle, weight, height,
+    proportions (1 = idealised), breast_size, breast_firmness (all 0..1, 0.5 average), african / asian /
+    caucasian (blend). sliders: name -> -1..1, e.g. {"measure-waist-circ-decr|incr": -0.4,
+    "nose-scale-horiz": -0.3}; short names work when they're unambiguous. height_m scales to an exact
+    height. Snapshot first (history(action='snapshot')) if you may want to undo a new character."""
+    if action == "new":
+        return _txt(_call("character_new", name=name, body=body, sliders=sliders, height_m=height_m,
+                          location=location or [0, 0, 0], eye_color=eye_color or "5a3b22",
+                          skin_color=skin_color or "c69c84", hair_color=hair_color or "241811"))
+    if action == "shape":
+        return _txt(_call("character_shape", object=object, body=body, sliders=sliders, height_m=height_m,
+                          reset=reset, eye_color=eye_color, hair_color=hair_color))
+    if action == "info":
+        return _txt(_call("character_info", object=object))
+    if action == "sliders":
+        return _txt(_call("character_sliders", filter=filter))
+    raise ValueError(f"unknown action {action!r}: use new, shape, info or sliders")
+
+
+@_tool()
 def measure(a: list[float], b: list[float]):
     """Distance and delta between two world points (e.g. surface_point values from pick, or
     selection_center values)."""

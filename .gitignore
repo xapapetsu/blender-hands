@@ -3,6 +3,9 @@ __pycache__/
 # downloaded at setup by likeness/pipeline/fetch_assets.py (CC0 base mesh, Apache-2.0 model)
 likeness/assets/*.obj
 likeness/assets/*.task
+# downloaded by likeness/pipeline/fetch_body.py (CC0 MakeHuman targets)
+likeness/assets/makehuman/
+likeness/assets/makehuman_*
 # per-project outputs
 work/
 *.blend1

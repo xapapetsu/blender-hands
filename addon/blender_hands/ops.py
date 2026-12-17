@@ -1548,4 +1548,4 @@ def list_commands():
 
 # ---------------------------------------------------------------- extension modules
 # (imported last so they can register commands with @command)
-from . import api, nodetools, hairtools, shape, present, clothing, fabrics, shoes, patterns, garment_qc, realtime, textiles, posing, textile_macro, uvbake, animrig, scenetools, brushes, animclips  # noqa: E402,F401
+from . import api, nodetools, hairtools, shape, present, clothing, fabrics, shoes, patterns, garment_qc, realtime, textiles, posing, textile_macro, uvbake, animrig, scenetools, brushes, animclips, character  # noqa: E402,F401
