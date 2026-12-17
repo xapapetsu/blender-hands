@@ -485,7 +485,8 @@ def scene_info():
 
 @_tool()
 def mesh_report(object: Optional[str] = None):
-    """Topology check: quads/tris/ngons, poles, non-manifold & boundary edges, separate parts."""
+    """Topology check: quads/tris/ngons, poles, non-manifold & boundary edges, separate parts,
+    dimensions, surface area (m²) and, for a closed mesh, volume (m³), all in world space."""
     return _txt(_call("mesh_report", object=object))
 
 
@@ -507,10 +508,18 @@ def history(action: str, name: Optional[str] = None, steps: int = 1):
 
 
 @_tool()
-def save(path: Optional[str] = None, export_object: Optional[str] = None, action: str = "save",
-         kind: str = "objects", names: Optional[list[str]] = None, link: bool = False, keep: bool = False):
+def save(path: Optional[str] = None, export_object: Optional[object] = None, action: str = "save",
+         kind: str = "objects", names: Optional[list[str]] = None, link: bool = False, keep: bool = False,
+         options: Optional[dict] = None):
     """Files. action:
-    save (default): .blend saves a copy; .glb/.gltf/.obj/.fbx/.stl exports (export_object: just that one) ·
+    save (default): .blend saves a copy; .glb/.gltf/.fbx/.obj/.stl/.ply/.usd(z)/.abc exports
+    (export_object: a name or a list of names = only those). options = the exporter's own settings,
+    e.g. glTF {"export_yup": true, "export_apply": true, "export_animation_mode": "ACTIONS" (each
+    clip a separate animation) | "NLA_TRACKS" | "ACTIVE_ACTIONS", "export_morph": true,
+    "export_draco_mesh_compression_enable": true}, FBX {"bake_anim_use_all_actions": true,
+    "apply_scale_options": "FBX_SCALE_ALL", "axis_forward": "-Z"}; a .glb reply lists what the
+    file holds (meshes, skins, animations by name, morph targets) ·
+    export_options: the settings the exporter for path's extension takes ·
     import: add a model to the scene (.obj .fbx .glb .gltf .stl .ply .usd/.usda/.usdc/.usdz .abc .svg .bvh) ·
     open: open a .blend, replacing the scene · new: empty scene (keep=True: Blender's default cube,
     camera, light) · append: bring data in from another .blend (kind objects|collections|materials|
@@ -520,17 +529,21 @@ def save(path: Optional[str] = None, export_object: Optional[str] = None, action
         return _txt(_call("new_file", keep=keep))
     if not path:
         raise ValueError(f"{action} needs path")
+    if action == "export_options":
+        return _txt(_call("export_options", fmt=path.rsplit(".", 1)[-1]))
     if action == "save":
         if path.endswith(".blend"):
+            if options:
+                raise ValueError("options are for exports, not .blend saves")
             return _txt(_call("save_file", path=path))
-        return _txt(_call("export", path=path, object=export_object))
+        return _txt(_call("export", path=path, object=export_object, options=options))
     if action == "import":
         return _txt(_call("import_file", path=path))
     if action == "open":
         return _txt(_call("open_file", path=path))
     if action == "append":
         return _txt(_call("append_from", path=path, kind=kind, names=names, link=link))
-    raise ValueError(f"unknown action {action}: save | import | open | new | append")
+    raise ValueError(f"unknown action {action}: save | export_options | import | open | new | append")
 
 
 @_tool()
@@ -755,6 +768,44 @@ def image(action: str = "list", name: Optional[str] = None, path: Optional[str] 
     'Non-Color' for normal/roughness maps) · remove (name)."""
     return _txt(_call("image", action=action, name=name, path=path, width=width, height=height, color=color,
                       colorspace=colorspace, float_buffer=float_buffer))
+
+
+@_tool()
+def constraint(action: str = "list", object: Optional[str] = None, bone: Optional[str] = None,
+               type: Optional[str] = None, name: Optional[str] = None, target: Optional[str] = None,
+               subtarget: Optional[str] = None, settings: Optional[dict] = None,
+               influence: Optional[float] = None, mute: Optional[bool] = None):
+    """Constraints on an object, or on a bone with bone= (IK, aiming, limits).
+    action: list (the object's and every bone's) · add · edit (name) · remove (name).
+    type: IK | DAMPED_TRACK | TRACK_TO | COPY_ROTATION | COPY_LOCATION | COPY_TRANSFORMS |
+    LIMIT_ROTATION | LIMIT_LOCATION | STRETCH_TO | CHILD_OF | FLOOR | SHRINKWRAP | ...
+    target = object; subtarget = a bone of that armature (or a vertex group of a mesh).
+    settings: any of the constraint's own, e.g. IK {chain_count: 2, pole_target: "Arm",
+    pole_subtarget: "knee_pole", pole_angle_deg: -90, use_tail: true}; LIMIT_ROTATION
+    {use_limit_x: true, min_x_deg: 0, max_x_deg: 150, owner_space: "LOCAL"}. Angles take *_deg.
+    The reply gives the bones' world positions afterwards, so you can check the solve."""
+    return _txt(_call("constraint", action=action, object=object, bone=bone, type=type, name=name,
+                      target=target, subtarget=subtarget, settings=settings, influence=influence, mute=mute))
+
+
+@_tool()
+def clip(action: str = "list", object: Optional[str] = None, name: Optional[str] = None,
+         new_name: Optional[str] = None, start: Optional[int] = None):
+    """Animation clips (actions): idle, walk, run... on one object or rig.
+    action: list (clips, the active one, NLA tracks) · new (name: an empty clip becomes active and
+    animate(action='key') keys go into it; the previous clip is kept) · use (name: make it active)
+    · rename (name, new_name) · push (name or the active clip: onto its own NLA track at start)
+    · remove (name). Clips are kept with a fake user so saving never drops them. Export them with
+    save(path='x.glb', options={"export_animation_mode": "ACTIONS"}): one animation per clip."""
+    return _txt(_call("clip", action=action, object=object, name=name, new_name=new_name, start=start))
+
+
+@_tool()
+def marker(action: str = "list", name: Optional[str] = None, frame: Optional[int] = None,
+           camera: Optional[str] = None, new_name: Optional[str] = None):
+    """Timeline markers. action: list · add (name, frame; camera = cut to that camera at the marker)
+    · edit (name: frame, camera, new_name) · remove (name)."""
+    return _txt(_call("marker", action=action, name=name, frame=frame, camera=camera, new_name=new_name))
 
 
 @_tool()

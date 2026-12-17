@@ -747,6 +747,15 @@ def mesh_report(object=None):
                   "5+": sum(1 for v in poles if len(v.link_edges) >= 5)},
         "dimensions": _r(obj.dimensions),
     }
+    # area and volume in world space (scale applied); volume only means something when closed
+    wbm = bm.copy()
+    wbm.transform(obj.matrix_world)
+    report["surface_area_m2"] = round(sum(f.calc_area() for f in wbm.faces), 6)
+    closed = report["boundary_edges"] == 0 and report["non_manifold_edges"] == 0 and len(wbm.faces) > 0
+    report["volume_m3"] = round(abs(wbm.calc_volume(signed=False)), 6) if closed else None
+    if not closed:
+        report["volume_note"] = "not closed (boundary or non-manifold edges): no volume"
+    wbm.free()
     # connected pieces
     seen, parts = set(), 0
     for v in bm.verts:
@@ -1456,24 +1465,72 @@ def _add_other(kind, name, location, rotation_deg, scale, size, target, energy, 
     return out
 
 
+EXPORTERS = {"glb": ("export_scene.gltf", "use_selection"), "gltf": ("export_scene.gltf", "use_selection"),
+             "obj": ("wm.obj_export", "export_selected_objects"), "fbx": ("export_scene.fbx", "use_selection"),
+             "stl": ("wm.stl_export", "export_selected_objects"), "ply": ("wm.ply_export", "export_selected_objects"),
+             "usd": ("wm.usd_export", "selected_objects_only"), "usdc": ("wm.usd_export", "selected_objects_only"),
+             "usda": ("wm.usd_export", "selected_objects_only"), "usdz": ("wm.usd_export", "selected_objects_only"),
+             "abc": ("wm.alembic_export", "selected")}
+
+
+def _glb_summary(path):
+    """What a .glb holds, read back from its JSON chunk."""
+    import json
+    import struct
+    with open(path, "rb") as f:
+        if f.read(4) != b"glTF":
+            return {}
+        f.read(8)
+        n, _ = struct.unpack("<II", f.read(8))
+        j = json.loads(f.read(n))
+    out = {k: len(j.get(k, [])) for k in ("meshes", "materials", "images", "skins", "animations", "nodes")}
+    out["animation_names"] = [a.get("name") for a in j.get("animations", [])]
+    out["morph_targets"] = sum(len(p.get("targets", [])) for m in j.get("meshes", []) for p in m.get("primitives", [])[:1])
+    out["extensions"] = j.get("extensionsUsed", [])
+    return out
+
+
 @command()
-def export(path, object=None, fmt=None):
+def export_options(fmt):
+    """The settings an exporter takes (for save(options=...)): name, type, default, choices."""
+    from .api import ops_describe
+    if fmt.lower() not in EXPORTERS:
+        raise ValueError(f"unsupported format {fmt}: {sorted(EXPORTERS)}")
+    return ops_describe(EXPORTERS[fmt.lower()][0])
+
+
+@command()
+def export(path, object=None, fmt=None, options=None):
     fmt = (fmt or path.rsplit(".", 1)[-1]).lower()
+    if fmt not in EXPORTERS:
+        raise ValueError(f"unsupported format {fmt}: {sorted(EXPORTERS)}")
+    op_name, sel_key = EXPORTERS[fmt]
+    cat, opn = op_name.split(".")
+    op = getattr(getattr(bpy.ops, cat), opn)
+    valid = {p.identifier for p in op.get_rna_type().properties if p.identifier != "rna_type"}
+    opts = dict(options or {})
+    bad = sorted(set(opts) - valid)
+    if bad:
+        raise ValueError(f"{op_name} has no option(s) {bad}; it takes {sorted(valid)}")
     if object:
+        names = [object] if isinstance(object, str) else list(object)
+        for n in names:
+            if n not in bpy.data.objects:
+                raise KeyError(f"no object '{n}'")
         for o in bpy.context.view_layer.objects:
-            o.select_set(o.name == object)
-    sel_only = bool(object)
-    if fmt == "glb" or fmt == "gltf":
-        bpy.ops.export_scene.gltf(filepath=path, use_selection=sel_only)
-    elif fmt == "obj":
-        bpy.ops.wm.obj_export(filepath=path, export_selected_objects=sel_only)
-    elif fmt == "fbx":
-        bpy.ops.export_scene.fbx(filepath=path, use_selection=sel_only)
-    elif fmt == "stl":
-        bpy.ops.wm.stl_export(filepath=path, export_selected_objects=sel_only)
-    else:
-        raise ValueError(f"unsupported format {fmt}")
-    return {"exported": path}
+            o.select_set(o.name in names)
+        opts.setdefault(sel_key, True)
+    if fmt == "gltf":
+        opts.setdefault("export_format", "GLTF_SEPARATE")
+    r = op(filepath=path, **opts)
+    if "FINISHED" not in r:
+        raise RuntimeError(f"{op_name} returned {sorted(r)}")
+    out = {"exported": path, "bytes": os.path.getsize(path) if os.path.exists(path) else None}
+    if opts:
+        out["options"] = {k: v for k, v in opts.items()}
+    if fmt == "glb":
+        out["contains"] = _glb_summary(path)
+    return out
 
 
 @command(mutates=True)
@@ -1491,4 +1548,4 @@ def list_commands():
 
 # ---------------------------------------------------------------- extension modules
 # (imported last so they can register commands with @command)
-from . import api, nodetools, hairtools, shape, present, clothing, fabrics, shoes, patterns, garment_qc, realtime, textiles, posing, textile_macro, uvbake, animrig, scenetools, brushes  # noqa: E402,F401
+from . import api, nodetools, hairtools, shape, present, clothing, fabrics, shoes, patterns, garment_qc, realtime, textiles, posing, textile_macro, uvbake, animrig, scenetools, brushes, animclips  # noqa: E402,F401

@@ -42,6 +42,8 @@ def _tree(target, create=True, tree_type="GeometryNodeTree"):
     kind, _, rest = target.partition(":")
     if kind == "material":
         m = bpy.data.materials.get(rest) or (bpy.data.materials.new(rest) if create else None)
+        if m is None:
+            return None
         m.use_nodes = True
         return m.node_tree
     if kind == "geometry":
@@ -132,6 +134,9 @@ def node_tree_build(target, nodes=None, links=None, interface=None, clear=False,
 @command()
 def node_tree_describe(target, defaults=False):
     nt = _tree(target, create=False)
+    if nt is None:
+        hint = " yet: node_tree(action='build', target='compositor', ...) creates one" if target == "compositor" else ""
+        raise KeyError(f"no node tree for '{target}'{hint}")
     nodes = []
     for n in nt.nodes:
         d = {"name": n.name, "type": n.bl_idname}

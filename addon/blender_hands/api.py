@@ -46,17 +46,49 @@ def _to_json(v, depth=0):
         return {"collection": [getattr(x, "name", str(i)) for i, x in enumerate(v)][:200], "len": len(v)}
     if isinstance(v, bpy.types.bpy_struct):
         if depth >= 1:
-            return {"struct": type(v).__name__}
+            return _brief(v)
         out = {}
         for p in v.bl_rna.properties:
             if p.identifier == "rna_type":
                 continue
             try:
-                out[p.identifier] = _to_json(getattr(v, p.identifier), depth + 1)
+                x = getattr(v, p.identifier)
+                if isinstance(x, str) and x and _secret(p.identifier):
+                    out[p.identifier] = "(hidden)"
+                    continue
+                out[p.identifier] = _to_json(x, depth + 1)
             except Exception:  # noqa: BLE001
                 pass
         return out
     return str(v)
+
+
+def _secret(name):
+    """Settings that hold credentials (asset library auth tokens, passwords) are never echoed."""
+    n = name.lower()
+    return any(k in n for k in ("token", "password", "secret", "api_key"))
+
+
+def _brief(v):
+    """A nested struct in a reply: its type and its plain settings (name, path, numbers, flags,
+    enum values, short vectors, ID names), not the whole tree."""
+    out = {"type": type(v).__name__}
+    for p in v.bl_rna.properties:
+        if p.identifier == "rna_type" or len(out) > 16:
+            continue
+        try:
+            x = getattr(v, p.identifier)
+        except Exception:  # noqa: BLE001
+            continue
+        if isinstance(x, str) and x and _secret(p.identifier):
+            out[p.identifier] = "(hidden)"
+        elif x is None or isinstance(x, (bool, int, float, str)):
+            out[p.identifier] = x
+        elif isinstance(x, bpy.types.ID):
+            out[p.identifier] = x.name
+        elif hasattr(x, "to_list") and len(x) <= 4:
+            out[p.identifier] = [round(c, 4) if isinstance(c, float) else c for c in x.to_list()]
+    return out
 
 
 def _ns():
@@ -241,9 +273,16 @@ def ops_call(op, props=None, mode=None, object=None, area_type="VIEW_3D", select
     return out
 
 
+def _read(path):
+    v = _resolve(path)
+    if isinstance(v, str) and v and _secret(path.rsplit(".", 1)[-1]):
+        return "(hidden)"
+    return _to_json(v)
+
+
 @command()
 def rna_get(path):
-    return {"path": path, "value": _to_json(_resolve(path))}
+    return {"path": path, "value": _read(path)}
 
 
 @command(mutates=False)
@@ -255,7 +294,7 @@ def rna_set(path, value):
         owner[key] = value
     else:
         setattr(owner, attr, _coerce(owner, attr, value))
-    return {"path": path, "value": _to_json(_resolve(path))}
+    return {"path": path, "value": _read(path)}
 
 
 @command()

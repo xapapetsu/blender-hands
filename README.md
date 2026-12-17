@@ -173,3 +173,14 @@ Studies: `knowledge/face_study.md`, `knowledge/clothing_study.md` (with a table 
 | `driver` (add / list / remove) | make a property follow others through an expression, e.g. a corrective shape key driven by a bone's rotation |
 | `collection` (list / new / move / link / unlink / set / instance / remove) | organise the scene: nest collections, move objects between them, hide or exclude them, instance them |
 | `image` (list / load / new / save / pack / unpack / reload / set / remove) | load, create and save textures in any common format, pack them into the .blend for sharing, set data maps to Non-Color |
+
+# Rig constraints, animation clips and game export
+
+| Tool | Purpose |
+|---|---|
+| `constraint` (list / add / edit / remove) | constraints on objects and on bones: IK with chain length and pole, Damped Track, Copy Rotation, rotation limits in degrees... The reply gives the bones' world positions, so the solve can be checked |
+| `clip` (list / new / use / rename / push / remove) | several animation clips (idle, walk, run) per object or rig; clips are kept with a fake user, and `push` moves one onto its own NLA track |
+| `marker` (list / add / edit / remove) | timeline markers, optionally switching the scene camera at each |
+| `save` options / export_options | pass the exporter's own settings (Y-up, apply modifiers, one animation per clip, morph targets, Draco, FBX axes...) and list them; exports also cover .ply, .usd(z) and .abc, and a .glb reply lists what the file holds |
+| `mesh_report` | now also gives surface area and, for closed meshes, volume, in world space |
+| `rna` | list items now show their settings, not just their type; credentials (tokens, passwords) are never echoed |
