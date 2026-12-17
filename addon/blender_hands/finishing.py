@@ -87,8 +87,12 @@ def _box(bm, sx, sy, sz, z0=0.0, mat=0):
     return r
 
 
-def buttonhole(name, p, n, up, thread_mat, slit_mat, parent, length=0.014, width=0.003, lift=0.0004):
-    """Satin-stitched buttonhole: two purl bars along the slit, bartacked ends, dark cut slit."""
+def buttonhole(name, p, n, up, thread_mat, slit_mat, parent, length=0.0145, width=0.003, lift=0.0004,
+               shift=0.0028):
+    """Satin-stitched buttonhole: two purl bars along the slit, bartacked ends, dark cut slit.
+    `shift`: the slot centre sits this far below the button (a vertical buttonhole: the shirt hangs
+    from the button, which rests at the top end; ~4 mm of slot shows below it). Centred under the
+    button it was fully covered (7E check)."""
     bm = bmesh.new()
     bar_w = width * 0.42
     for sgn in (-1, 1):                                      # the two long purl bars
@@ -106,7 +110,9 @@ def buttonhole(name, p, n, up, thread_mat, slit_mat, parent, length=0.014, width
     me.materials.append(thread_mat)
     me.materials.append(slit_mat)
     ob = bpy.data.objects.new(name, me)
-    ob.matrix_world = _frame(Vector(p) + Vector(n).normalized() * lift, n, up)
+    M = _frame(Vector(p) + Vector(n).normalized() * lift, n, up)
+    M.translation -= Vector(M.col[1][:3]) * shift
+    ob.matrix_world = M
     bv = ob.modifiers.new("Round", "BEVEL")
     bv.width = 0.00018
     bv.segments = 2
@@ -380,3 +386,54 @@ def waist_drawcord(ob, m, band_top_z, band_w, band_lift, name, s=1.0, color=(0.8
         out += drawcord(f"{name}_cord{'L' if sd > 0 else 'R'}", ob, p + n * band_lift, n, 0.24 * s, 0.0024,
                         cord, tip, sway=-0.06 * sd, clear=band_lift + 0.0012)
     return out
+
+
+def tuck_cords_under(outer, body_obj, radius=0.0024):
+    """After an outer garment is built: cords of the garments under it that hang outside it are
+    re-routed beneath it (7E: joggers' drawcords hung over a hoodie's pocket). A cord point is
+    covered when a ray from it toward the body crosses the outer garment; it then moves to just
+    inside that surface. Below the outer hem the cord stays where it hangs."""
+    from . import construction as CN
+    dg = bpy.context.evaluated_depsgraph_get()
+    ev = outer.evaluated_get(dg)
+    me = ev.to_mesh()
+    Mo = outer.matrix_world
+    T = BVHTree.FromPolygons([Mo @ v.co for v in me.vertices], [p.vertices[:] for p in me.polygons])
+    ev.to_mesh_clear()
+    S = CN.Surface(body_obj)
+    moved = 0
+    for o in bpy.data.objects:
+        if o.get("bh_part") != "drawcord" or o.type != "CURVE" or o.parent is outer:
+            continue
+        Mw = o.matrix_world
+        Mi = Mw.inverted()
+        for sp in o.data.splines:
+            for pt in sp.points:
+                p = Mw @ Vector(pt.co[:3])
+                loc, _, _, _ = S.nearest(p, 0.25)
+                if loc is None:
+                    continue
+                # toward the body along the line to its nearest point (body normals near the hip
+                # crease pointed inward and missed every hit)
+                to_b = loc - p
+                dist = to_b.length
+                if dist < 1e-5:
+                    continue
+                d_ = to_b / dist
+                hit, hn, _, hd = T.ray_cast(p, d_, dist + 0.002)
+                if hit is None:
+                    continue                                   # not covered: hangs free
+                q = hit + d_ * (radius + 0.0015)               # just inside the outer garment
+                pt.co = (*(Mi @ q), 1.0)
+                moved += 1
+                continue
+                pt.co = (*(Mi @ q), 1.0)
+                moved += 1
+        # the tip follows the cord's last point
+    for o in bpy.data.objects:
+        if o.get("bh_part") == "drawcord" and o.type == "MESH" and o.name.endswith("_tip"):
+            cu = bpy.data.objects.get(o.name[:-4])
+            if cu is not None and cu.type == "CURVE":
+                last = cu.matrix_world @ Vector(cu.data.splines[0].points[-1].co[:3])
+                o.matrix_world.translation = last
+    return moved

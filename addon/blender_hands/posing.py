@@ -620,6 +620,13 @@ def pose_test(body="Head", pose="walk", frames_in=30, settle=25, quality=8):
     shells = shells + tight_g
     shell_parts = shell_parts + [o for o in bpy.data.objects if o.type == "MESH" and o.parent in tight_g]
     garments = [o for o in worn if o not in shells]
+    # drawcords are curves: as curves nothing carries them; as meshes they follow like any part (7E)
+    for o in [o for o in bpy.data.objects if o.type == "CURVE" and o.parent in garments]:
+        with bpy.context.temp_override(object=o, active_object=o, selected_objects=[o]):
+            try:
+                bpy.ops.object.convert(target="MESH")
+            except RuntimeError:
+                pass
     parts = [o for o in bpy.data.objects if o.type == "MESH" and o.parent in garments]
     # shoe laces are curves: convert to meshes so they can be skinned like the rest of the shoe
     for o in [o for o in bpy.data.objects if o.type == "CURVE" and o.name.startswith("Shoe")]:
@@ -845,6 +852,13 @@ def pose_test(body="Head", pose="walk", frames_in=30, settle=25, quality=8):
             _collider_on_midsurface(pt)
             pt.collision.thickness_outer = pt.collision.thickness_outer
             pt.collision.cloth_friction = 1.0     # default 5 let a tee hem catch on the jeans band
+    # Surface Deform refuses targets with concave polygons and the bind then fails silently: the
+    # shirt's right cuff stayed floating at the hip in walk/arm raise (final pass, F032). Triangulate
+    # the evaluated garment (after subdivision: no visible change) while parts follow it.
+    for g in {pt.parent for pt in parts}:
+        if not g.modifiers.get("BH_Tri"):
+            g.modifiers.new("BH_Tri", "TRIANGULATE")
+    unbound = []
     for f in range(1, sc.frame_end + 1):
         sc.frame_set(f)
         if f == 1:
@@ -855,6 +869,9 @@ def pose_test(body="Head", pose="walk", frames_in=30, settle=25, quality=8):
                         bpy.ops.object.surfacedeform_bind(modifier="BH_Follow")
                     except RuntimeError:
                         pass
+                if not md.is_bound:
+                    unbound.append(pt.name)
+    info["unbound_parts"] = unbound            # never silent: a part that does not follow floats
     # rigid shoes follow the foot bones (final frame)
     for o in shoes:
         k = "L" if "_L" in o.name else "R"
@@ -890,6 +907,9 @@ def pose_test(body="Head", pose="walk", frames_in=30, settle=25, quality=8):
                         frozen += 1
                     except RuntimeError:
                         ob.modifiers.remove(ob.modifiers[name_])
+    for g in garments:                          # parts are frozen now: drop the bind-only triangulation
+        if g.modifiers.get("BH_Tri"):
+            g.modifiers.remove(g.modifiers["BH_Tri"])
     # skin mask: the rest-pose mask is invalid for simulated garments (they move off the skin), but
     # skin-tight shells move with the skin and rely on it (body showed through a sports bra). Re-mask
     # only the skin under shells, measured on the frozen pose.

@@ -569,7 +569,7 @@ def _shirt_details(ob, B, panels, fabric, color, name, hem, s):
         parts.append(_button(f"{name}_button{i}", X[j], N[j], bmat, ob, lift=PT.mech_of(fabric)[7] * 3 + 0.0012))
         # 7E: vertical buttonhole on the placket, the button sitting over it (button 11 mm + 3 mm)
         parts.append(FN.buttonhole(f"{name}_buttonhole{i}", X[j], N[j], (0, 0, 1), thr, slit, ob,
-                                   length=0.014 * s, width=0.003,
+                                   length=0.0145, width=0.003,
                                    # on top of the placket patch (lift 0.7 mm + 2 x fabric thickness)
                                    lift=PT.mech_of(fabric)[7] * 2.5 + 0.0011))
     parts.append(FN.neck_label(ob, pid, pu, pv, kb, s, PT.mech_of(fabric)[7], name))
@@ -857,6 +857,9 @@ def make_top(kind, B, fit, fabric, color, name, p):
         gv_ = lambda k_: np.array([d.value for d in me_.attributes[k_].data])
         finfo["parts"].append(FN.neck_label(ob, gv_("panel").astype(int), gv_("pu"), gv_("pv"),
                                             [q.name for q in panels].index("back"), s_, mech[7], name))
+    # 7E: drawcords of the garments already worn go under this top where it covers them
+    from . import finishing as _FN
+    finfo["cords_tucked"] = _FN.tuck_cords_under(ob, B.obj)
     import json as _json
     ob["bh_draft"] = _json.dumps({k: (float(v) if isinstance(v, (float, np.floating)) else v)
                                   for k, v in info.items() if isinstance(v, (int, float, str, np.floating))})

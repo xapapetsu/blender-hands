@@ -276,3 +276,15 @@ Rule: the product is the *skill*; a one-off render is not evidence. Every fix mu
 - Regression: tee_regular, hoodie_relaxed, jeans, trousers_tailored PASS.
 - Not done: hood drawcords (hoodie parked), jeans back leather patch.
 - Sheet: docs/round7/r7_finishing.jpg. Next: item 6 final pass.
+
+## Session 15 — item 6 final pass
+- Rebuilt all 9 outfits (r7/final). Regression 9/9 PASS (incl. hoodie_relaxed).
+- First-pass vs refined sheets: docs/round7/final/*_first_vs_refined.jpg. Honest reading: little
+  silhouette change at full-body scale; the gains are in poses, close-ups, shaders and details.
+- Pose suite on the final files: docs/round7/final/r7_final_poses.jpg.
+- Found and fixed:
+  - F032: unbound parts floated (shirt cuff) -> triangulated bind target, unbound parts reported;
+  - drawcords were curves and did not follow -> converted to meshes;
+  - joggers' drawcords hung over the hoodie -> tuck_cords_under.
+- Buttonholes verified at macro on the final n7 shirt (slot visible below each button).
+- Production-readiness notes: docs/round7/PRODUCTION_READINESS.md.

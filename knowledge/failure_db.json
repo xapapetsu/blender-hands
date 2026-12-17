@@ -623,5 +623,21 @@
   "validation": "work/pt_shirtcol2: collar symmetric, points down on the chest; one point still lifts ~2 cm in profile (open)",
   "confidence": "medium",
   "status": "improved"
+ },
+ {
+  "id": "F032",
+  "symptom": "Pose test: the shirt's right cuff band floats beside the hip, left behind when the arm moves (jacket outfit, walk and arm raise)",
+  "categories": [
+   "posing",
+   "parts"
+  ],
+  "root_cause": "Sewn-on parts follow their garment through a Surface Deform bind. The target shirt had concave polygons, so the bind 'FINISHED' but is_bound stayed False, and the RuntimeError guard hid it: the part stayed where it was.",
+  "repro": "r7/final/n8_jacket_shirt_jeans.blend + posetest walk/arm_raise",
+  "failed_fixes": [],
+  "fix": "posing.pose_test adds a TRIANGULATE modifier at the end of each parent garment's stack while parts are bound and frozen (after subdivision: no visible change), and removes it after the freeze. Unbound parts are reported in info['unbound_parts'] instead of being skipped silently. Drawcord curves are converted to meshes so they follow too.",
+  "prevention": "Never swallow a bind failure: check modifier.is_bound and report it",
+  "validation": "Bind test: cuff_R is_bound False -> True with the triangulated target; pose rerun: see PROGRESS",
+  "confidence": "high",
+  "status": "fixed-pending-pose"
  }
 ]
