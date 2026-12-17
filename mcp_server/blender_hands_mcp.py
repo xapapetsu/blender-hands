@@ -7,6 +7,7 @@ Env:  BLENDER_HANDS_HOST, BLENDER_HANDS_PORT,
 The loop it is built for:  look -> point (pick / box_select) -> act -> look again.
 """
 import base64
+import functools
 import io
 import json
 import os
@@ -20,8 +21,10 @@ from PIL import ImageDraw, ImageFont
 
 try:  # mcp >= 2
     from mcp.server.mcpserver import Image, MCPServer as _Server
+    from mcp.server.mcpserver.exceptions import ToolError
 except ImportError:  # mcp 1.x
     from mcp.server.fastmcp import FastMCP as _Server, Image
+    from mcp.server.fastmcp.exceptions import ToolError
 
 HOST = os.environ.get("BLENDER_HANDS_HOST", "127.0.0.1")
 PORT = int(os.environ.get("BLENDER_HANDS_PORT", "9876"))
@@ -39,6 +42,29 @@ Block out big forms first, then refine. Use checkpoint before risky steps, undo 
 and mesh_report to keep topology clean. Use compare_to_reference when you have a reference image."""
 
 mcp = _Server("blender-hands", instructions=INSTRUCTIONS)
+
+
+def _tool(*args, **kwargs):
+    """mcp.tool() that lets the model read why a call failed.
+
+    mcp 2.x passes on the text of a ToolError only: any other exception reaches the client as a
+    bare "Error executing tool <name>". Blender's replies explain what went wrong (a missing
+    object, the inputs a node group really has), so every other exception becomes a ToolError
+    carrying its text."""
+    register = mcp.tool(*args, **kwargs)
+
+    def wrap(fn):
+        @functools.wraps(fn)
+        def tool_fn(*a, **kw):
+            try:
+                return fn(*a, **kw)
+            except ToolError:
+                raise
+            except Exception as e:
+                raise ToolError(str(e) or type(e).__name__) from e
+        return register(tool_fn)
+    return wrap
+
 
 _lock = threading.Lock()
 _sock = None
@@ -170,7 +196,7 @@ def _composite(images):
 
 
 # ------------------------------------------------------------------ seeing
-@mcp.tool()
+@_tool()
 def look(views: list[str] = ["front", "right", "top", "persp"], size: int = 448, wire: bool = True,
          xray: bool = False, focus: Optional[str] = None):
     """Render the scene from views (front, back, left, right, top, bottom, persp, persp_back) with
@@ -180,7 +206,7 @@ def look(views: list[str] = ["front", "right", "top", "persp"], size: int = 448,
     return [_composite(r["images"]), _txt(r["info"])]
 
 
-@mcp.tool()
+@_tool()
 def compare_to_reference(reference_path: str, view: str = "front", size: int = 448,
                          focus: Optional[str] = None, align: str = "bbox"):
     """Compare the model's silhouette in `view` with a reference image (concept art, photo on a plain
@@ -241,14 +267,14 @@ def compare_to_reference(reference_path: str, view: str = "front", size: int = 4
 
 
 # ------------------------------------------------------------------ pointing
-@mcp.tool()
+@_tool()
 def pick(view: str, x: float, y: float, elem: str = "face", mode: str = "set", object: Optional[str] = None):
     """Click at pixel (x, y) of the last `look` tile for `view`. elem = face | edge | vert.
     mode = set | add | subtract. Returns the picked element, the 3D surface point and normal."""
     return _txt(_call("pick", view=view, x=x, y=y, elem=elem, mode=mode, object=object))
 
 
-@mcp.tool()
+@_tool()
 def box_select(view: str, x0: float, y0: float, x1: float, y1: float, elem: str = "face",
                mode: str = "set", visible_only: bool = True, object: Optional[str] = None):
     """Drag a rectangle over the `view` tile (pixel coords). visible_only=False selects through
@@ -257,7 +283,7 @@ def box_select(view: str, x0: float, y0: float, x1: float, y1: float, elem: str 
                       visible_only=visible_only, object=object))
 
 
-@mcp.tool()
+@_tool()
 def select(method: str, elem: str = "face", mode: str = "set", object: Optional[str] = None,
            axis: Optional[str] = None, op: str = ">", value: float = 0.0,
            center: Optional[list[float]] = None, radius: Optional[float] = None,
@@ -278,14 +304,14 @@ def select(method: str, elem: str = "face", mode: str = "set", object: Optional[
                       indices=indices, steps=steps))
 
 
-@mcp.tool()
+@_tool()
 def inspect(object: Optional[str] = None, limit: int = 40):
     """Exact world coordinates of selected verts and selected face centers/normals."""
     return _txt(_call("inspect", object=object, limit=limit))
 
 
 # ------------------------------------------------------------------ acting
-@mcp.tool()
+@_tool()
 def extrude(distance: Optional[float] = None, vector: Optional[list[float]] = None,
             individual: bool = False, object: Optional[str] = None):
     """E: extrude selected faces along their average normal by `distance` (or by world `vector`).
@@ -293,27 +319,27 @@ def extrude(distance: Optional[float] = None, vector: Optional[list[float]] = No
     return _txt(_call("extrude", distance=distance, vector=vector, individual=individual, object=object))
 
 
-@mcp.tool()
+@_tool()
 def inset(thickness: float = 0.1, depth: float = 0.0, individual: bool = False, object: Optional[str] = None):
     """I: inset selected faces. Inner faces remain selected (inset then extrude = panels, buttons, windows)."""
     return _txt(_call("inset", thickness=thickness, depth=depth, individual=individual, object=object))
 
 
-@mcp.tool()
+@_tool()
 def loop_cut(cuts: int = 1, slide: float = 0.0, object: Optional[str] = None):
     """Ctrl+R: pick an EDGE first; the new loop runs across it (perpendicular to that edge).
     slide -1..1 shifts a single cut. New loop is selected (as edges) so you can scale/move it."""
     return _txt(_call("loop_cut", cuts=cuts, slide=slide, object=object))
 
 
-@mcp.tool()
+@_tool()
 def bevel(width: float = 0.05, segments: int = 2, profile: float = 0.5, affect: str = "edges",
           object: Optional[str] = None):
     """Ctrl+B on selected edges (affect='verts' for vertex bevel)."""
     return _txt(_call("bevel", width=width, segments=segments, profile=profile, affect=affect, object=object))
 
 
-@mcp.tool()
+@_tool()
 def transform(translate: Optional[list[float]] = None, rotate_deg: Optional[list[float]] = None,
               scale: Optional[list[float]] = None, pivot: str | list[float] = "median",
               proportional_radius: float = 0.0, falloff: str = "smooth",
@@ -325,14 +351,14 @@ def transform(translate: Optional[list[float]] = None, rotate_deg: Optional[list
                       axis_constraint=axis_constraint, object=object))
 
 
-@mcp.tool()
+@_tool()
 def set_position(x: Optional[float] = None, y: Optional[float] = None, z: Optional[float] = None,
                  object: Optional[str] = None):
     """Snap selected verts to exact world coordinates on given axes (flatten/align, e.g. z=0)."""
     return _txt(_call("set_position", x=x, y=y, z=z, object=object))
 
 
-@mcp.tool()
+@_tool()
 def knife(point: list[float], normal: list[float], selected_only: bool = False, clear: str = "none",
           object: Optional[str] = None):
     """Cut the mesh along a world plane (bisect). clear='outer' deletes the side the normal points to,
@@ -340,7 +366,7 @@ def knife(point: list[float], normal: list[float], selected_only: bool = False, 
     return _txt(_call("knife", point=point, normal=normal, selected_only=selected_only, clear=clear, object=object))
 
 
-@mcp.tool()
+@_tool()
 def edit(action: str, object: Optional[str] = None, what: Optional[str] = None, cuts: Optional[int] = None,
          smooth: Optional[float] = None, iterations: Optional[int] = None, factor: Optional[float] = None,
          method: Optional[str] = None, at: Optional[str] = None, distance: Optional[float] = None,
@@ -372,7 +398,7 @@ def edit(action: str, object: Optional[str] = None, what: Optional[str] = None, 
     return _txt(_call(action, **p))
 
 
-@mcp.tool()
+@_tool()
 def sculpt(stroke: list[list[float]], brush: str = "draw", radius: float = 0.2, strength: float = 0.5,
            falloff: str = "smooth", grab_delta: Optional[list[float]] = None, symmetry: Optional[str] = None,
            only_selected: bool = False, object: Optional[str] = None):
@@ -385,7 +411,7 @@ def sculpt(stroke: list[list[float]], brush: str = "draw", radius: float = 0.2, 
 
 
 # ------------------------------------------------------------------ objects & modifiers
-@mcp.tool()
+@_tool()
 def add_object(primitive: str = "cube", name: Optional[str] = None, location: list[float] = [0, 0, 0],
                rotation_deg: list[float] = [0, 0, 0], scale: list[float] = [1, 1, 1], size: float = 1.0,
                segments: int = 32, rings: int = 16, subdivisions: int = 2, depth: float = 2.0,
@@ -397,7 +423,7 @@ def add_object(primitive: str = "cube", name: Optional[str] = None, location: li
                       subdivisions=subdivisions, depth=depth, radius2=radius2))
 
 
-@mcp.tool()
+@_tool()
 def object_op(action: str, object: Optional[str] = None, name: Optional[str] = None,
               location: Optional[list[float]] = None, rotation_deg: Optional[list[float]] = None,
               scale: Optional[list[float]] = None, apply: bool = False, linked: bool = False,
@@ -421,7 +447,7 @@ def object_op(action: str, object: Optional[str] = None, name: Optional[str] = N
     raise ValueError(f"unknown action {action}")
 
 
-@mcp.tool()
+@_tool()
 def modifier(action: str, type: Optional[str] = None, name: Optional[str] = None,
              settings: Optional[dict] = None, object: Optional[str] = None):
     """action add|edit|apply|remove. Examples:
@@ -434,19 +460,19 @@ def modifier(action: str, type: Optional[str] = None, name: Optional[str] = None
 
 
 # ------------------------------------------------------------------ bookkeeping
-@mcp.tool()
+@_tool()
 def scene_info():
     """Objects, transforms, dimensions, modifiers, active object, checkpoints."""
     return _txt(_call("scene_info"))
 
 
-@mcp.tool()
+@_tool()
 def mesh_report(object: Optional[str] = None):
     """Topology check: quads/tris/ngons, poles, non-manifold & boundary edges, separate parts."""
     return _txt(_call("mesh_report", object=object))
 
 
-@mcp.tool()
+@_tool()
 def history(action: str, name: Optional[str] = None, steps: int = 1):
     """undo (steps) · checkpoint (name) · restore (name)."""
     if action == "undo":
@@ -454,7 +480,7 @@ def history(action: str, name: Optional[str] = None, steps: int = 1):
     return _txt(_call(action, name=name))
 
 
-@mcp.tool()
+@_tool()
 def save(path: str, export_object: Optional[str] = None):
     """Save .blend, or export by extension (.glb/.gltf/.obj/.fbx/.stl)."""
     if path.endswith(".blend"):
@@ -462,14 +488,14 @@ def save(path: str, export_object: Optional[str] = None):
     return _txt(_call("export", path=path, object=export_object))
 
 
-@mcp.tool()
+@_tool()
 def run_python(code: str):
     """Escape hatch: run bpy code inside Blender (set `result` to return a value). Prefer the tools."""
     return _txt(_call("run_python", code=code))
 
 
 # ------------------------------------------------------------------ likeness pipeline
-@mcp.tool()
+@_tool()
 def build_head_from_reference(sheet_path: str, config_path: str, project_dir: str, from_stage: str = "crop",
                               samples: int = 48, hair_guides: int = 700, hair_children: int = 36,
                               fit_rounds: int = 4, views: str = "front,tq_right,profile"):
@@ -497,7 +523,7 @@ def build_head_from_reference(sheet_path: str, config_path: str, project_dir: st
 
 
 # ------------------------------------------------------------------ form tools
-@mcp.tool()
+@_tool()
 def lathe(profile: list[list[float]], segments: int = 48, name: str = "Lathe", location: list[float] = [0, 0, 0],
           closed: bool = False, smooth_angle: float = 40.0, profile_resolution: int = 1):
     """Revolve a side profile [[radius, z], ...] around Z (mugs, bottles, lamps, wheels, columns).
@@ -507,7 +533,7 @@ def lathe(profile: list[list[float]], segments: int = 48, name: str = "Lathe", l
                       closed=closed, smooth_angle=smooth_angle, profile_resolution=profile_resolution))
 
 
-@mcp.tool()
+@_tool()
 def sweep(path: list[list[float]], radius: float = 0.01, radius_xy: Optional[list[float]] = None,
           profile: Optional[list[list[float]]] = None, sides: int = 16, name: str = "Sweep", closed: bool = False,
           resolution: int = 6, taper: Optional[list[float]] = None, twist_deg: float = 0.0, caps: bool = True):
@@ -517,34 +543,34 @@ def sweep(path: list[list[float]], radius: float = 0.01, radius_xy: Optional[lis
                       name=name, closed=closed, resolution=resolution, taper=taper, twist_deg=twist_deg, caps=caps))
 
 
-@mcp.tool()
+@_tool()
 def assign_material(material: str, object: Optional[str] = None, selected_only: bool = False):
     """Assign a material (created if missing; build it with node_tree) to an object or its selected faces."""
     return _txt(_call("assign_material", material=material, object=object, selected_only=selected_only))
 
 
 # ------------------------------------------------------------------ full Blender access
-@mcp.tool()
+@_tool()
 def blender_info():
     """Blender version, render engines, Cycles devices, bundled node-group assets (hair, dynamics,
     geometry, shading, compositing), add-ons. Start here in a new session."""
     return _txt(_call("blender_info"))
 
 
-@mcp.tool()
+@_tool()
 def ops_search(query: str, limit: int = 30):
     """Find any Blender operator by words, e.g. 'smart uv', 'bake normal', 'rigify generate',
     'decimate', 'remesh voxel', 'grease pencil fill'. Then ops_describe / ops_call."""
     return _txt(_call("ops_search", query=query, limit=limit))
 
 
-@mcp.tool()
+@_tool()
 def ops_describe(op: str):
     """Parameters of an operator (types, defaults, enum choices), e.g. 'mesh.bevel'."""
     return _txt(_call("ops_describe", op=op))
 
 
-@mcp.tool()
+@_tool()
 def ops_call(op: str, props: Optional[dict] = None, mode: Optional[str] = None, object: Optional[str] = None,
              area_type: str = "VIEW_3D", select_all_in_edit: bool = False):
     """Run ANY operator (bpy.ops.<op>) with props, optionally entering a mode on `object` first
@@ -554,7 +580,7 @@ def ops_call(op: str, props: Optional[dict] = None, mode: Optional[str] = None, 
                       select_all_in_edit=select_all_in_edit))
 
 
-@mcp.tool()
+@_tool()
 def rna(action: str, path: str, value: Optional[object] = None, frame: Optional[int] = None):
     """Read / write / introspect ANY property. action: get | set | describe | keyframe.
     Paths: 'scene.render.engine', 'objects["Head"].modifiers["Subsurf"].levels',
@@ -571,7 +597,7 @@ def rna(action: str, path: str, value: Optional[object] = None, frame: Optional[
     raise ValueError("action must be get|set|describe|keyframe")
 
 
-@mcp.tool()
+@_tool()
 def node_tree(action: str, target: str, nodes: Optional[dict] = None, links: Optional[list] = None,
               interface: Optional[list] = None, clear: bool = False, query: str = "", tree: str = "shader"):
     """Build or inspect node trees of every kind. action: build | describe | types.
@@ -587,7 +613,7 @@ def node_tree(action: str, target: str, nodes: Optional[dict] = None, links: Opt
     raise ValueError("action must be build|describe|types")
 
 
-@mcp.tool()
+@_tool()
 def geometry_nodes(action: str, object: Optional[str] = None, group: Optional[str] = None,
                    inputs: Optional[dict] = None, library: Optional[str] = None, modifier: Optional[str] = None,
                    names: Optional[list] = None):
@@ -603,7 +629,7 @@ def geometry_nodes(action: str, object: Optional[str] = None, group: Optional[st
     raise ValueError("action must be append|add|set")
 
 
-@mcp.tool()
+@_tool()
 def hair(action: str, surface: Optional[str] = None, object: Optional[str] = None, name: str = "Hair",
          strands: Optional[list] = None, steps: Optional[list] = None, landmarks_npy: Optional[str] = None,
          guides: int = 900, density: float = 1.0e6, dynamics: bool = False):
@@ -624,7 +650,7 @@ def hair(action: str, surface: Optional[str] = None, object: Optional[str] = Non
     raise ValueError("action must be new|stack|groom|check")
 
 
-@mcp.tool()
+@_tool()
 def render_image(camera: Optional[str] = None, engine: Optional[str] = None, samples: Optional[int] = None,
                  width: Optional[int] = None, height: Optional[int] = None):
     """Final render through a scene camera (CYCLES / BLENDER_EEVEE / BLENDER_WORKBENCH)."""
@@ -632,14 +658,14 @@ def render_image(camera: Optional[str] = None, engine: Optional[str] = None, sam
     return Image(data=base64.b64decode(r["png_b64"]), format="png")
 
 
-@mcp.tool()
+@_tool()
 def scene_audit():
     """Study the open file like a senior artist: topology per object, shape keys, rigs, modifiers,
     material node networks, textures (and which are missing), render setup, embedded scripts."""
     return _txt(_call("scene_audit"))
 
 
-@mcp.tool()
+@_tool()
 def anatomy_check(landmarks_npy: str, sex: str = "female"):
     """Measure a head's 478 landmarks (metric .npy from the likeness pipeline) against adult
     anthropometric norms: eye/nose/mouth widths, canthal tilt, profile angles, lid coverage of the
@@ -653,7 +679,7 @@ def anatomy_check(landmarks_npy: str, sex: str = "female"):
 
 
 # ---------------------------------------------------------------- presentation & clothing
-@mcp.tool()
+@_tool()
 def present_views(objects: Optional[list] = None, views: Optional[list] = None, height: int = 900,
                   samples: int = 48, exposure: float = 1.0, lens: float = 85.0, mode: str = "studio",
                   frame: Optional[list] = None):
@@ -667,7 +693,7 @@ def present_views(objects: Optional[list] = None, views: Optional[list] = None, 
     return Image(data=base64.b64decode(r["png_b64"]), format="png")
 
 
-@mcp.tool()
+@_tool()
 def body_measure(object: str):
     """Measure a body mesh: floor, crotch, hip, waist, underbust, bust, armpit, shoulder, neck, knee,
     ankle heights, torso half-widths and arm centrelines (used to place garment hems)."""
@@ -678,7 +704,7 @@ def body_measure(object: str):
     return _txt(r)
 
 
-@mcp.tool()
+@_tool()
 def garment(body: str, kind: str, name: Optional[str] = None, fit: Optional[str] = None,
             fabric: Optional[str] = None, color: Optional[list] = None, path: Optional[str] = None,
             params: Optional[dict] = None):
@@ -695,21 +721,21 @@ def garment(body: str, kind: str, name: Optional[str] = None, fit: Optional[str]
                       path=path, params=params))
 
 
-@mcp.tool()
+@_tool()
 def garment_check(garment: str, body: str):
     """Validate a garment: body penetration %, gap to the body, hem smoothness (turn angles),
     thickness present, stray geometry (spikes)."""
     return _txt(_call("garment_check", garment=garment, body=body))
 
 
-@mcp.tool()
+@_tool()
 def shoes(body: str, style: str = "sneaker", color: Optional[list] = None, sole_color: Optional[list] = None):
     """Generate a fitted pair of shoes: sneaker | runner | boot | flat | slide. Built from the foot:
     upper (bridged toe box), midsole with heel drop and toe spring, treaded outsole, laces."""
     return _txt(_call("shoes", body=body, style=style, color=color, sole_color=sole_color))
 
 
-@mcp.tool()
+@_tool()
 def pattern_garment(body: str, kind: str, fit: str = "regular", fabric: Optional[str] = None,
                     color: Optional[list] = None, name: Optional[str] = None, params: Optional[dict] = None):
     """Sew a garment from 2-D pattern panels (Marvelous/CLO method on Blender cloth): draft panels
@@ -727,13 +753,13 @@ def pattern_garment(body: str, kind: str, fit: str = "regular", fabric: Optional
                       name=name, params=params))
 
 
-@mcp.tool()
+@_tool()
 def rig_body(body: str = "Head"):
     """Build an armature (BH_Rig) from the body's landmarks with region-aware skin weights."""
     return _txt(_call("rig_body", body=body))
 
 
-@mcp.tool()
+@_tool()
 def pose_test(body: str = "Head", pose: str = "walk", frames_in: int = 30, settle: int = 20):
     """Pose the body (walk | arm_raise | reach | sit | crouch | a_pose) and re-simulate every worn
     garment from its finished state: pinned at its support, colliding with the body and with the
@@ -742,7 +768,7 @@ def pose_test(body: str = "Head", pose: str = "walk", frames_in: int = 30, settl
     return _txt(_call("pose_test", body=body, pose=pose, frames_in=frames_in, settle=settle))
 
 
-@mcp.tool()
+@_tool()
 def fabric_swatches(textiles: list[str] | None = None, out_dir: str = "/tmp/bh_swatches", height: int = 420,
                     samples: int = 24):
     """Render textiles (default: the whole library) on one folded 24 cm swatch at full-body scale,
@@ -751,7 +777,7 @@ def fabric_swatches(textiles: list[str] | None = None, out_dir: str = "/tmp/bh_s
     return _txt(_call("fabric_swatches", textiles=textiles, out_dir=out_dir, height=height, samples=samples))
 
 
-@mcp.tool()
+@_tool()
 def garment_quality(garment: str, body: str = "Head"):
     """Measurable quality report: strain vs pattern (pulling / crushing), stucco (crumple) share,
     symmetry and periodicity of the drape (procedural-looking folds), stand-off, seam closure,
@@ -759,7 +785,7 @@ def garment_quality(garment: str, body: str = "Head"):
     return _txt(_call("garment_quality", garment=garment, body=body))
 
 
-@mcp.tool()
+@_tool()
 def garment_export(garments: list, body: str = "Head", out_dir: str = "/tmp/blender_hands/export",
                    lods: Optional[list] = None, bake: bool = False, bake_size: int = 1024):
     """Game-ready pathway: LOD0 (thickness+subdivision applied), decimated LODs, optional tangent
@@ -768,7 +794,7 @@ def garment_export(garments: list, body: str = "Head", out_dir: str = "/tmp/blen
                       lods=lods or [1.0, 0.5, 0.2], bake=bake, bake_size=bake_size))
 
 
-@mcp.tool()
+@_tool()
 def fabric_material(name: str, kind: str, color: Optional[list] = None):
     """Create a fabric material (weave/knit structure, sheen, wash, hem stitch groove)."""
     return _txt(_call("fabric_material", name=name, kind=kind, color=color))

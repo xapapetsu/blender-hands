@@ -332,10 +332,17 @@ def add_modifier(type, object=None, name=None, settings=None):
     return {"object": obj.name, "modifiers": [f"{x.name} ({x.type})" for x in obj.modifiers]}
 
 
+def _modifier(obj, name):
+    m = obj.modifiers.get(name)
+    if m is None:
+        raise KeyError(f"{obj.name} has no modifier '{name}' (has {[x.name for x in obj.modifiers]})")
+    return m
+
+
 @command(mutates=True)
 def edit_modifier(name, object=None, settings=None):
     obj = _obj(object)
-    m = obj.modifiers[name]
+    m = _modifier(obj, name)
     for k, v in (settings or {}).items():
         if k == "object" and isinstance(v, str):
             v = bpy.data.objects[v]
@@ -346,16 +353,22 @@ def edit_modifier(name, object=None, settings=None):
 @command(mutates=True)
 def apply_modifier(name, object=None):
     obj = _obj(object)
+    _modifier(obj, name)
     bpy.context.view_layer.objects.active = obj
     with bpy.context.temp_override(object=obj, active_object=obj):
-        bpy.ops.object.modifier_apply(modifier=name)
+        res = bpy.ops.object.modifier_apply(modifier=name)
+    # the operator reports some failures (a modifier disabled in the viewport, one that can't
+    # apply to this data) by returning CANCELLED, not by raising
+    if "FINISHED" not in res or obj.modifiers.get(name) is not None:
+        raise RuntimeError(f"Blender did not apply modifier '{name}' on {obj.name} ({sorted(res)}); "
+                           "check that it is enabled in the viewport and that it can be applied to this object")
     return _summary(obj)
 
 
 @command(mutates=True)
 def remove_modifier(name, object=None):
     obj = _obj(object)
-    obj.modifiers.remove(obj.modifiers[name])
+    obj.modifiers.remove(_modifier(obj, name))
     return {"object": obj.name, "modifiers": [m.name for m in obj.modifiers]}
 
 

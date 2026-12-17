@@ -6,6 +6,7 @@ Every render remembers its camera, so a later pick at pixel (x, y) in view
 """
 import base64
 import math
+import operator
 import os
 import tempfile
 
@@ -269,6 +270,56 @@ def _setup_render(size, silhouette=False, xray=False):
     sc.display.render_aa = "8"
 
 
+# Everything _setup_render and render_views change on the scene. render_views puts it all back,
+# so a look leaves the user's own render setup (engine, size, output path, shading) as it was.
+# Order matters: file_format before the colour settings it constrains.
+_RENDER_STATE = (
+    "render.engine", "render.resolution_x", "render.resolution_y", "render.resolution_percentage",
+    "render.film_transparent", "render.filepath", "render.image_settings.file_format",
+    "render.image_settings.color_mode", "render.image_settings.color_depth", "display.render_aa",
+    "display.shading.light", "display.shading.color_type", "display.shading.single_color",
+    "display.shading.show_cavity", "display.shading.cavity_type", "display.shading.show_object_outline",
+    "display.shading.show_xray", "display.shading.xray_alpha", "display.shading.show_specular_highlight",
+)
+
+
+def save_render_state(sc, paths=_RENDER_STATE):
+    """Snapshot scene settings (dotted paths from the scene), the world and the scene camera."""
+    state = {"paths": [], "camera": sc.camera}
+    for path in paths:
+        try:
+            v = operator.attrgetter(path)(sc)
+        except AttributeError:
+            continue  # not in this build (scene.cycles without the Cycles add-on)
+        state["paths"].append(path)
+        state[path] = v if isinstance(v, (str, int, float, bool)) else tuple(v)
+    world = sc.world
+    state["world"] = (world, tuple(world.color) if world else None)
+    return state
+
+
+def restore_render_state(sc, state):
+    for path in state["paths"]:
+        owner, _, attr = path.rpartition(".")
+        try:
+            setattr(operator.attrgetter(owner)(sc), attr, state[path])
+        except (AttributeError, TypeError, ValueError):
+            pass  # a value this Blender no longer accepts: keep going, restore the rest
+    world, color = state["world"]
+    if world is None:
+        made = sc.world
+        sc.world = None
+        if made is not None and made.users == 0:
+            bpy.data.worlds.remove(made)
+    else:
+        sc.world = world
+        world.color = color
+    try:
+        sc.camera = state["camera"]
+    except (ReferenceError, TypeError):
+        pass  # that camera was deleted meanwhile
+
+
 def render_views(views=("front", "right", "top", "persp"), size=512, wire=True,
                  highlight=True, xray=False, focus=None, silhouette=False, custom_dirs=None):
     sc = bpy.context.scene
@@ -280,18 +331,19 @@ def render_views(views=("front", "right", "top", "persp"), size=512, wire=True,
     center, radius = world_bounds(fobj)
     active = bpy.context.view_layer.objects.active
     hidden_others = []
-    if focus and silhouette:
-        for o in objs:
-            if o.name != focus:
-                o.hide_render = True
-                hidden_others.append(o)
-    overlays = [] if silhouette else build_overlays(objs, radius, wire, highlight, active)
-    cam = _camera()
-    prev_cam = sc.camera
-    sc.camera = cam
-    _setup_render(size, silhouette=silhouette, xray=xray)
+    state = save_render_state(sc)
     out = []
     try:
+        if focus and silhouette:
+            for o in objs:
+                if o.name != focus:
+                    hidden_others.append((o, o.hide_render))
+                    o.hide_render = True
+        if not silhouette:
+            build_overlays(objs, radius, wire, highlight, active)
+        sc.camera = _camera()
+        cam = sc.camera
+        _setup_render(size, silhouette=silhouette, xray=xray)
         for v in views:
             cdir = (custom_dirs or {}).get(v)
             if v not in VIEW_DIRS and cdir is None:
@@ -308,10 +360,10 @@ def render_views(views=("front", "right", "top", "persp"), size=512, wire=True,
             out.append({"view": v, "path": path, "png_b64": b64, "size": size,
                         "ortho": desc["ortho"], "axes": _axis_hint(v, desc)})
     finally:
-        for o in hidden_others:
-            o.hide_render = False
+        for o, was_hidden in hidden_others:
+            o.hide_render = was_hidden
         clear_overlays()
-        sc.camera = prev_cam
+        restore_render_state(sc, state)
     return out
 
 

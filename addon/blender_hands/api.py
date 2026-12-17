@@ -285,8 +285,21 @@ def render_image(camera=None, path=None, engine=None, samples=None, width=None, 
         sc.render.resolution_y = height
     path = path or os.path.join(tempfile.gettempdir(), "blender_hands", "render.png")
     os.makedirs(os.path.dirname(path), exist_ok=True)
+    # The reply is a PNG, so render one whatever the scene saves (EXR, JPEG...), then put the
+    # scene's own output path and format back.
+    im = sc.render.image_settings
+    saved = (sc.render.filepath, im.file_format, im.color_mode, im.color_depth)
     sc.render.filepath = path
-    bpy.ops.render.render(write_still=True)
+    im.file_format = "PNG"
+    try:
+        bpy.ops.render.render(write_still=True)
+    finally:
+        sc.render.filepath = saved[0]
+        for attr, v in zip(("file_format", "color_mode", "color_depth"), saved[1:]):
+            try:
+                setattr(im, attr, v)
+            except (TypeError, ValueError):
+                pass
     with open(path, "rb") as fh:
         return {"path": path, "png_b64": base64.b64encode(fh.read()).decode()}
 

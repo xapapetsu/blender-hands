@@ -13,11 +13,20 @@ import bmesh
 import bpy
 from mathutils import Vector
 
+from . import vision
 from .ops import command
 
 STUDIO = "_bh_studio"
 # turntable: the subject rotates about Z, camera/lights/backdrop stay put (consistent lighting)
 VIEW_TURN = {"front": 0.0, "back": 180.0, "side": -90.0, "quarter": -38.0}
+# scene settings present_views changes; restored afterwards (with the world and the scene camera)
+_PRESENT_STATE = (
+    "render.engine", "render.resolution_x", "render.resolution_y", "render.resolution_percentage",
+    "render.filepath", "cycles.samples", "cycles.use_denoising", "cycles.max_bounces",
+    "cycles.transparent_max_bounces", "view_settings.view_transform", "view_settings.look",
+    "render.film_transparent", "render.image_settings.file_format", "render.image_settings.color_mode",
+    "render.image_settings.color_depth",
+)
 
 
 def _bounds(objs):
@@ -46,9 +55,12 @@ def _clear_studio():
             bpy.data.objects.remove(o, do_unlink=True)
 
 
-def _cyclorama(lo, hi, tone=0.18):
-    """Floor that curves up into a back wall, sized to the subject."""
+def _cyclorama(lo, hi, tone=0.18, front_y=None):
+    """Floor that curves up into a back wall, sized to the subject and centred on it.
+    front_y: world y the floor must reach toward the camera (so a camera pulled back to fit a wide
+    subject never sees past its front edge)."""
     size = max(hi.x - lo.x, hi.z - lo.z) * 3.0
+    cx = 0.5 * (lo.x + hi.x)
     bm = bmesh.new()
     R = size * 0.35
     prof = []
@@ -57,9 +69,10 @@ def _cyclorama(lo, hi, tone=0.18):
         prof.append((R * math.sin(a), R - R * math.cos(a)))       # (y, z) relative
     rows = [(-size, 0.0)] + [(p[0], p[1]) for p in prof[1:]] + [(R, size * 1.2)]
     yb = hi.y + size * 0.25
+    near = -size * 1.2 if front_y is None else min(-size * 1.2, front_y - yb)
     verts = []
-    for (y, z) in [(-size * 1.2, 0.0)] + prof + [(R, size * 1.2)]:
-        row = [bm.verts.new((x, yb + y, lo.z + z)) for x in (-size, size)]
+    for (y, z) in [(near, 0.0)] + prof + [(R, size * 1.2)]:
+        row = [bm.verts.new((cx + x, yb + y, lo.z + z)) for x in (-size, size)]
         verts.append(row)
     for a, b in zip(verts, verts[1:]):
         try:
@@ -104,14 +117,13 @@ def present_views(objects=None, views=("front", "back", "side", "quarter"), heig
     sc = bpy.context.scene
     objs = [bpy.data.objects[n] for n in objects] if objects else \
         [o for o in sc.objects if o.type in ("MESH", "CURVES", "CURVE", "SURFACE", "META", "FONT", "POINTCLOUD", "VOLUME") and o.visible_get() and not o.name.startswith(("_bh", STUDIO))]
+    state = vision.save_render_state(sc, _PRESENT_STATE)
     _clear_studio()
     lo, hi = _bounds(objs)
     c = (lo + hi) / 2
     H = hi.z - lo.z
     W = max(hi.x - lo.x, hi.y - lo.y)
     body_lo, body_hi = lo.copy(), hi.copy()
-    if mode != "silhouette":
-        _cyclorama(lo, hi, backdrop)
     s = (body_hi.z - body_lo.z) / 1.7             # scale light rig to subject height
     e = exposure * s * s * 0.26                  # calibrated: mid-grey card ~0.18 albedo reads ~sRGB 118
     world = sc.world or bpy.data.worlds.new("World")
@@ -177,6 +189,8 @@ def present_views(objects=None, views=("front", "back", "side", "quarter"), heig
     sc.render.resolution_y = height
     sc.render.resolution_x = int(height * aspect)
     sc.render.resolution_percentage = 100
+    sc.render.film_transparent = False                # the cyclorama is the background
+    sc.render.image_settings.file_format = "PNG"      # the sheet is built from PNGs, whatever the scene saves
     try:
         sc.view_settings.view_transform = "AgX"
         sc.view_settings.look = "AgX - Medium High Contrast"
@@ -188,6 +202,13 @@ def present_views(objects=None, views=("front", "back", "side", "quarter"), heig
         fit_h = (frame[1] - frame[0]) * 1.1
         focus_z = 0.5 * (frame[0] + frame[1])
     dist = (fit_h / 2) / math.tan(fov_v / 2) + W / 2
+    if frame is None:
+        # The subject turns on the turntable, so its widest reach from the pivot faces the camera
+        # side-on in some view: fit that across the frame as well as the height (wide props, T-poses).
+        reach = max(math.hypot(x - c.x, y - c.y) for x in (lo.x, hi.x) for y in (lo.y, hi.y))
+        dist = max(dist, reach * 1.12 / (math.tan(fov_v / 2) * aspect) + reach)
+    if mode != "silhouette":
+        _cyclorama(lo, hi, backdrop, front_y=c.y - 1.1 * dist)
     target = Vector((c.x, c.y, focus_z if focus_z is not None else c.z))
     tmp = os.path.join(tempfile.gettempdir(), "blender_hands")
     os.makedirs(tmp, exist_ok=True)
@@ -224,25 +245,93 @@ def present_views(objects=None, views=("front", "back", "side", "quarter"), heig
             o.parent = par
             o.matrix_world = mw
         _clear_studio()
+        vision.restore_render_state(sc, state)
     sheet = out or os.path.join(tmp, "present_sheet.png")
     _sheet(paths, [v if mode == "studio" else f"{v}  {mode}" for v in views], sheet)
     with open(sheet, "rb") as fh:
         return {"sheet": sheet, "views": paths, "png_b64": base64.b64encode(fh.read()).decode()}
 
 
+_SHEET_PAD = 34
+_SHEET_BG = (18, 18, 20)
+_SHEET_INK = (235, 235, 235)
+
+
 def _sheet(paths, labels, out):
-    """Compose the views side by side with labels (uses Blender's image API, no PIL needed)."""
+    """Compose the views side by side, each labelled. Uses PIL when Blender's Python has it,
+    otherwise numpy and Blender's image API (a stock Blender has no PIL)."""
     try:
         from PIL import Image, ImageDraw
-        ims = [Image.open(p).convert("RGB") for p in paths]
-        w, h = ims[0].size
-        pad = 34
-        sheet = Image.new("RGB", (w * len(ims), h + pad), (18, 18, 20))
-        d = ImageDraw.Draw(sheet)
-        for i, (im, lab) in enumerate(zip(ims, labels)):
-            sheet.paste(im, (i * w, pad))
-            d.text((i * w + 12, 9), lab.upper(), fill=(235, 235, 235))
-        sheet.save(out)
     except ImportError:
-        import shutil
-        shutil.copy(paths[0], out)
+        _sheet_bpy(paths, labels, out)
+        return
+    ims = [Image.open(p).convert("RGB") for p in paths]
+    w, h = ims[0].size
+    sheet = Image.new("RGB", (w * len(ims), h + _SHEET_PAD), _SHEET_BG)
+    d = ImageDraw.Draw(sheet)
+    for i, (im, lab) in enumerate(zip(ims, labels)):
+        sheet.paste(im, (i * w, _SHEET_PAD))
+        d.text((i * w + 12, 9), lab.upper(), fill=_SHEET_INK)
+    sheet.save(out)
+
+
+# 5x7 capitals for the sheet labels when PIL is missing ('#' = ink); other characters draw blank
+_GLYPHS = dict(zip("ABCDEFGHIJKLMNOPQRSTUVWXYZ", """
+.###. #...# #...# ##### #...# #...# #...#|####. #...# #...# ####. #...# #...# ####.
+.#### #.... #.... #.... #.... #.... .####|####. #...# #...# #...# #...# #...# ####.
+##### #.... #.... ####. #.... #.... #####|##### #.... #.... ####. #.... #.... #....
+.#### #.... #.... #.### #...# #...# .###.|#...# #...# #...# ##### #...# #...# #...#
+##### ..#.. ..#.. ..#.. ..#.. ..#.. #####|..### ...#. ...#. ...#. ...#. #..#. .##..
+#...# #..#. #.#.. ##... #.#.. #..#. #...#|#.... #.... #.... #.... #.... #.... #####
+#...# ##.## #.#.# #.#.# #...# #...# #...#|#...# ##..# #.#.# #..## #...# #...# #...#
+.###. #...# #...# #...# #...# #...# .###.|####. #...# #...# ####. #.... #.... #....
+.###. #...# #...# #...# #.#.# #..#. .##.#|####. #...# #...# ####. #.#.. #..#. #...#
+.#### #.... #.... .###. ....# ....# ####.|##### ..#.. ..#.. ..#.. ..#.. ..#.. ..#..
+#...# #...# #...# #...# #...# #...# .###.|#...# #...# #...# #...# #...# .#.#. ..#..
+#...# #...# #...# #.#.# #.#.# ##.## #...#|#...# #...# .#.#. ..#.. .#.#. #...# #...#
+#...# #...# .#.#. ..#.. ..#.. ..#.. ..#..|##### ....# ...#. ..#.. .#... #.... #####
+""".replace("\n", "|").strip("|").split("|")))
+
+
+def _label_mask(text, scale=2):
+    import numpy as np
+    cols = []
+    for ch in text.upper():
+        rows = _GLYPHS[ch].split() if ch in _GLYPHS else ["....."] * 7
+        cols += [np.array([[c == "#" for c in r] for r in rows]), np.zeros((7, 1), bool)]
+    mask = np.hstack(cols) if cols else np.zeros((7, 1), bool)
+    return np.kron(mask, np.ones((scale, scale), bool))
+
+
+def _sheet_bpy(paths, labels, out):
+    import numpy as np
+
+    def read(path):  # top-down float RGBA
+        img = bpy.data.images.load(path, check_existing=False)
+        try:
+            w, h = img.size
+            px = np.empty(w * h * 4, np.float32)
+            img.pixels.foreach_get(px)
+            return px.reshape(h, w, 4)[::-1]
+        finally:
+            bpy.data.images.remove(img)
+
+    ims = [read(p) for p in paths]
+    h, w = ims[0].shape[:2]
+    pad = _SHEET_PAD
+    sheet = np.empty((h + pad, w * len(ims), 4), np.float32)
+    sheet[...] = [c / 255 for c in _SHEET_BG] + [1.0]
+    ink = [c / 255 for c in _SHEET_INK] + [1.0]
+    for i, (im, lab) in enumerate(zip(ims, labels)):
+        sheet[pad:, i * w:(i + 1) * w] = im[:h, :w]
+        m = _label_mask(lab)[:, :max(w - 12, 0)]
+        sheet[10:10 + m.shape[0], i * w + 12:i * w + 12 + m.shape[1]][m] = ink
+    sheet[..., 3] = 1.0
+    img = bpy.data.images.new(STUDIO + "_sheet", sheet.shape[1], sheet.shape[0], alpha=False)
+    try:
+        img.pixels.foreach_set(np.ascontiguousarray(sheet[::-1]).ravel())
+        img.filepath_raw = out
+        img.file_format = "PNG"
+        img.save()
+    finally:
+        bpy.data.images.remove(img)
