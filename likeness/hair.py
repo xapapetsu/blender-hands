@@ -205,6 +205,7 @@ def build(head, target, n_guides=900, children=40, seed=7, part_x=-0.010, points
     a2.data.foreach_set("value", np.array(rnd, np.float32))
     ob = bpy.data.objects.new(name, curves)
     bpy.context.scene.collection.objects.link(ob)
+    ob.parent = head        # strands are in the head's frame: share its transform, follow it
     from collections import Counter
     return ob, {"guides": n_guides, "strands": len(strands),
                 "sections": dict(Counter(g["sec"] for g in ginfo))}
@@ -276,17 +277,23 @@ def material():
     return mat
 
 
-def lashes(target, eye_objs, n_upper=140, n_lower=60, name="Lashes", seed=3):
+def lashes(target, eye_objs, n_upper=140, n_lower=60, name="Lashes", seed=3, head=None):
     """Upper and lower lashes along the measured lid contours: longest at the outer third,
-    curling up (upper) / down (lower)."""
+    curling up (upper) / down (lower).
+
+    head: the head mesh the landmarks belong to. Pass it whenever the head may be away from the
+    origin: the lashes are then built in its frame and parented to it. Without it the landmarks are
+    taken as world coordinates, which is only right for a head at the origin."""
     rng = np.random.default_rng(seed)
+    to_frame = np.array(head.matrix_world.inverted()) if head is not None else np.eye(4)
     lids = {
         "r": ([33, 246, 161, 160, 159, 158, 157, 173, 133], [33, 7, 163, 144, 145, 153, 154, 155, 133]),
         "l": ([263, 466, 388, 387, 386, 385, 384, 398, 362], [263, 249, 390, 373, 374, 380, 381, 382, 362]),
     }
     strands = []
     for k, (up_ids, lo_ids) in lids.items():
-        c = np.array(eye_objs[k].location)
+        # eye centre in the landmarks' frame (world position: the eyes may be parented to the head)
+        c = to_frame[:3, :3] @ np.array(eye_objs[k].matrix_world.translation) + to_frame[:3, 3]
         for ids, n, upper in ((up_ids, n_upper, True), (lo_ids, n_lower, False)):
             lid = target[ids]
             seg = np.cumsum(np.r_[0, np.linalg.norm(np.diff(lid, axis=0), axis=1)])
@@ -335,6 +342,8 @@ def lashes(target, eye_objs, n_upper=140, n_lower=60, name="Lashes", seed=3):
     rad.data.foreach_set("value", radii)
     ob = bpy.data.objects.new(name, curves)
     bpy.context.scene.collection.objects.link(ob)
+    if head is not None:
+        ob.parent = head
     return ob
 
 
@@ -354,9 +363,10 @@ def brows(target, head, n=520, name="Brows", seed=11, length=(0.0045, 0.0085)):
     from mathutils import Vector
     from mathutils.bvhtree import BVHTree
     rng = np.random.default_rng(seed)
+    # The landmarks are in the head mesh's own frame, and so is the BVH: query and grow there, and
+    # parent the brows to the head, so a moved, rotated or scaled head gets them in the right place.
     dg = bpy.context.evaluated_depsgraph_get()
     bvh = BVHTree.FromObject(head, dg)
-    M = head.matrix_world
     strands = []
     for k, (up_ids, lo_ids) in BROWS.items():
         up, lo = target[up_ids], target[lo_ids]
@@ -372,11 +382,11 @@ def brows(target, head, n=520, name="Brows", seed=11, length=(0.0045, 0.0085)):
             # brow is thinner at the tail
             vv = 0.5 + (v - 0.5) * (0.55 + 0.45 * u)
             p = b + (a - b) * vv
-            loc, nrm, _, _ = bvh.find_nearest(M.inverted() @ Vector(p))
+            loc, nrm, _, _ = bvh.find_nearest(Vector(p))
             if loc is None:
                 continue
-            loc = np.array(M @ loc)
-            nrm = np.array((M.to_3x3() @ nrm).normalized())
+            loc = np.array(loc)
+            nrm = np.array(nrm.normalized())
             upv = np.array([0, 0, 1.0])
             if u > 0.82:                                        # head: up, slightly lateral
                 d = upv * 1.0 + lat * 0.35
@@ -402,6 +412,7 @@ def brows(target, head, n=520, name="Brows", seed=11, length=(0.0045, 0.0085)):
     rad.data.foreach_set("value", np.tile(np.linspace(0.00005, 0.000015, 6), len(strands)).astype(np.float32))
     ob = bpy.data.objects.new(name, curves)
     bpy.context.scene.collection.objects.link(ob)
+    ob.parent = head
     return ob
 
 

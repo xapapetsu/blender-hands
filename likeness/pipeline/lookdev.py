@@ -309,7 +309,7 @@ elif HG > 0:
     hob.data.materials.append(HAIR.material())
     print("hair:", hinfo)
 # lashes and brows always (they were only built in the strands branch: procedural heads had none)
-lob = HAIR.lashes(target, {k: bpy.data.objects[f"Eye_{k}"] for k in ("l", "r")})
+lob = HAIR.lashes(target, {k: bpy.data.objects[f"Eye_{k}"] for k in ("l", "r")}, head=head)
 lob.data.materials.append(HAIR.fine_hair_material("LashHair", melanin=0.97, redness=0.2, roughness=0.35))
 bob = HAIR.brows(target, head, n=int(os.environ.get("BROW_HAIRS", "520")))
 bob.data.materials.append(HAIR.fine_hair_material("BrowHair", melanin=float(os.environ.get("BROW_MELANIN", "0.9")),
