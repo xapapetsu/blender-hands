@@ -217,13 +217,14 @@ def edge_flags(crease=None, sharp=None, seam=None, object=None):
     sharp True/False (hard shading edge), seam True/False (UV cut)."""
     obj = _obj(object)
     bm = _bm(obj)
+    cl = None
+    if crease is not None:
+        # add the layer before collecting edges: adding a layer invalidates BMEdge references
+        cl = bm.edges.layers.float.get("crease_edge") or bm.edges.layers.float.new("crease_edge")
     edges = [e for e in bm.edges if e.select]
     if not edges:
         bm.free()
         raise ValueError("select edges first")
-    cl = None
-    if crease is not None:
-        cl = bm.edges.layers.float.get("crease_edge") or bm.edges.layers.float.new("crease_edge")
     for e in edges:
         if cl is not None:
             e[cl] = float(crease)
@@ -238,13 +239,14 @@ def edge_flags(crease=None, sharp=None, seam=None, object=None):
 
 
 @command(mutates=True)
-def select_sharp_edges(angle=30.0, object=None):
-    """Select edges whose faces meet at more than `angle` degrees (hard-surface edges)."""
+def select_sharp_edges(angle=30.0, object=None, mode="set"):
+    """Select edges whose faces meet at more than `angle` degrees (hard-surface edges).
+    mode: set | add | subtract."""
     obj = _obj(object)
     bm = _bm(obj)
     lim = math.radians(angle)
     found = [e for e in bm.edges if len(e.link_faces) == 2 and e.calc_face_angle(0) > lim]
-    _apply_selection(bm, found, "edge")
+    _apply_selection(bm, found, "edge", mode)
     out = _summary(obj, bm)
     _commit(obj, bm)
     return out

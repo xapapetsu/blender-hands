@@ -85,7 +85,7 @@ Run any step list without an MCP client: `python tests/drive.py /tmp/out @tests/
 - Picking uses the base mesh (the cage), not the modifier result. That matches Blender's default but can feel off when Subdivision is high.
 - `loop_cut` places evenly spaced cuts. `slide` only works for a single cut, and there's no edge slide yet.
 - The sculpt brushes are simple vertex-falloff brushes, not Blender's sculpt engine. Use Remesh first so there's enough geometry.
-- Ideas for later: live viewport capture in the GUI (`gpu.offscreen`), spin/screw/curve tools, UV unwrap + seams by pick, a "draw a stroke in screen space" variant of sculpt and knife, and depth/normal passes from `look` for finer judgement.
+- Ideas for later: live viewport capture in the GUI (`gpu.offscreen`), spin/screw/curve tools, a "draw a stroke in screen space" variant of sculpt and knife, and depth/normal passes from `look` for finer judgement.
 
 ---
 
@@ -139,3 +139,16 @@ Knowledge base (`knowledge/`): anatomy study, hair study, production-character c
 Face v2 (likeness pipeline): landmark region masks drive regional skin roughness, a coat lobe and cosmetics (`look_params.json → makeup`); strand brows; clumped multi-row lashes; measured sclera; on full bodies the head's UVs get 5× density, projection stops at the chin and one-sided hair shadows are repaired from the mirrored side.
 
 Studies: `knowledge/face_study.md`, `knowledge/clothing_study.md` (with a table of every failure the renders exposed and its fix).
+
+# Files, UVs, baking and scene objects
+
+| Tool | Purpose |
+|---|---|
+| `save` (save / import / open / new / append) | save or export; import .obj .fbx .glb/.gltf .stl .ply .usd* .abc .svg .bvh; open a .blend; start an empty or default scene; append or link objects, collections, materials, node groups and more from another .blend (`names=None` lists what it has). Opening or resetting clears undo checkpoints, which would otherwise point at freed meshes |
+| `uv` (unwrap / report) | unwrap (smart, angle_based, conformal, minimum_stretch, cube/cylinder/sphere projection, lightmap, follow_quads), optional seams from an edge angle, packing. Says so when Blender couldn't unwrap (a closed surface with no seams). The report gives islands, seams, stretch, flipped and overlapping UVs, texel density, UVs outside 0-1, and a layout picture (overlaps red, flipped blue) |
+| `bake` | Cycles bake of NORMAL, AO, COMBINED, DIFFUSE, GLOSSY, ROUGHNESS, EMIT, POSITION and more into a saved image; `sources` bakes from high-poly objects onto this one; `connect` wires the result into the material. Render settings and selection are restored |
+| `add_object` | also camera, point/sun/spot/area light, empty and text; `target` aims a camera or light at a point |
+| `ops_call(selected=[...])` | other selected objects alongside the active one, for parenting, armature auto weights, copying materials/modifiers, data transfer, join |
+| `edit(action='flag')`, `select(method='sharp')` | crease, sharp and seam flags on edges; select edges sharper than an angle |
+| `measure`, `garment_audit`, `textiles` (list / drape_test), `pose_rig` | point distances, deep garment forensics, the textile library and its virtual drape test, keyframing the body rig |
+| `hands_command` | call any add-on command by name; `name='list'` lists them all |

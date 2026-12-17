@@ -167,7 +167,7 @@ def ops_describe(op):
     return {"op": op, "name": rna.name, "description": rna.description, "properties": props}
 
 
-def _override(area_type="VIEW_3D", obj=None):
+def _override(area_type="VIEW_3D", obj=None, selected=None):
     ctx = {}
     wm = bpy.context.window_manager
     for win in getattr(wm, "windows", []):
@@ -179,22 +179,38 @@ def _override(area_type="VIEW_3D", obj=None):
         if ctx:
             break
     if obj is not None:
-        ctx.update(object=obj, active_object=obj, selected_objects=[obj], selected_editable_objects=[obj])
+        sel = list(selected) if selected else [obj]
+        ctx.update(object=obj, active_object=obj, selected_objects=sel,
+                   selected_editable_objects=[o for o in sel if not o.library])
     return ctx
 
 
 @command(mutates=False)
-def ops_call(op, props=None, mode=None, object=None, area_type="VIEW_3D", select_all_in_edit=False):
+def ops_call(op, props=None, mode=None, object=None, area_type="VIEW_3D", select_all_in_edit=False,
+             selected=None):
     """Run any bpy.ops operator. mode: OBJECT / EDIT / SCULPT / WEIGHT_PAINT / TEXTURE_PAINT /
     SCULPT_CURVES ... (entered on `object` first). In a GUI session the call is overridden into a
     3D View (or `area_type`) so view-dependent operators work; headless, they may report poll
-    failure, in which case use the bmesh-based commands."""
-    obj = bpy.data.objects.get(object) if object else bpy.context.view_layer.objects.active
+    failure, in which case use the bmesh-based commands.
+
+    selected: other objects to select alongside `object`, which stays the active one, for
+    operators that act from the selection onto the active object (parent_set, make_links_data,
+    bake selected-to-active, data_transfer, join, armature auto weights...)."""
+    def find(name):
+        o = bpy.data.objects.get(name)
+        if o is None:
+            raise KeyError(f"no object '{name}' (objects: {sorted(x.name for x in bpy.data.objects)[:40]})")
+        return o
+    obj = find(object) if object else bpy.context.view_layer.objects.active
+    others = [find(n) for n in (selected or []) if n != (obj.name if obj else None)]
+    if others and obj is None:
+        raise ValueError("selected= needs an active object: pass object=")
+    sel = [obj] + others if obj is not None else []
     if obj is not None:
         for o in bpy.context.view_layer.objects:
-            o.select_set(o == obj)
+            o.select_set(o in sel)
         bpy.context.view_layer.objects.active = obj
-    with bpy.context.temp_override(**_override(area_type, obj)):
+    with bpy.context.temp_override(**_override(area_type, obj, sel)):
         if mode and obj is not None and obj.mode != mode:
             bpy.ops.object.mode_set(mode=mode)
             if mode == "EDIT" and select_all_in_edit:

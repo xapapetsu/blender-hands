@@ -28,6 +28,10 @@ def _token():
     return d.get("mcpServers", {}).get("blender-hands", {}).get("env", {}).get("BLENDER_HANDS_TOKEN")
 
 
+if bpy.app.factory_startup:
+    # Saving preferences here would replace the user's own with Blender's defaults.
+    raise SystemExit("[install_addon] run without --factory-startup: it would save factory "
+                     "preferences over yours")
 bpy.ops.preferences.addon_install(filepath=ZIP, overwrite=True)
 addon_utils.modules_refresh()
 bpy.ops.preferences.addon_enable(module=MODULE)

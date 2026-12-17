@@ -11,13 +11,16 @@ You drive a live Blender through the Blender Hands MCP tools. Work the way an ar
 
 1. `blender_info`: version, engines, devices, bundled node assets. Blender changes fast; **never trust memory for the API**. Read `references/blender_5x.md` for version notes.
 2. `scene_info` / `scene_audit`: what's in the file (an audit is how you study a professional's scene).
-3. For anything not covered by a dedicated tool: `ops_search` → `ops_describe` → `ops_call`, `rna(get/set/describe/keyframe)`, `node_tree(build/describe/types)`, `geometry_nodes(append/add/set)`.
+3. For anything not covered by a dedicated tool: `ops_search` → `ops_describe` → `ops_call`, `rna(get/set/describe/keyframe)`, `node_tree(build/describe/types)`, `geometry_nodes(append/add/set)`. Operators that act from the selection onto the active object (parenting, armature auto weights, copying materials or modifiers, data transfer) need `ops_call(object=<active>, selected=[...])`. `hands_command(name='list')` lists every add-on command, including ones no tool exposes.
 
 ## 1. The core loop (modeling)
 
 - `look` (views with pixel rulers, selection in orange) → `pick` / `box_select` / `select(...)` → act (`extrude`, `inset`, `loop_cut`, `bevel`, `transform` with proportional editing, `knife`, `edit`, `sculpt`, modifiers) → `look` again.
 - `history(checkpoint)` before risky steps; `mesh_report` for topology; `compare_to_reference` for silhouettes.
 - Block out big forms first, then refine. Prefer lathe/sweep/modifiers over vertex pushing when the form allows it.
+- Scene setup: `add_object` also makes cameras, lights (aim them with `target`), empties and text. `save(action=import|open|new|append)` brings models and .blend data in.
+- Hard edges: `select(method='sharp')` then `edit(action='flag', crease=1 | sharp=True | seam=True)`.
+- Texturing: `uv(action='unwrap')` (smart needs no seams; angle_based/conformal/minimum_stretch need them, and say so when they fail), then `uv(action='report')` and read its picture: overlaps red, flipped blue, stretch and texel density in numbers. `bake` writes NORMAL/AO/DIFFUSE/... maps, `sources=[high-poly]` for a high-to-low normal bake, `connect=True` to wire the result into the material.
 
 ## 2. Likeness heads (reference sheet → textured, groomed head)
 

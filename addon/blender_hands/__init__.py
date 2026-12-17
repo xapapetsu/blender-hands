@@ -9,6 +9,7 @@ bl_info = {
 }
 
 import bpy
+from bpy.app.handlers import persistent
 
 from . import server
 
@@ -74,7 +75,21 @@ class BH_PT_panel(bpy.types.Panel):
                       icon="LOCKED" if server._token else "UNLOCKED")
 
 
+@persistent
+def _on_load(_):
+    """A file was opened or reset: undo steps and checkpoints point at freed meshes, and the
+    panel's Running flag was reset although the server thread kept running."""
+    from . import ops
+    ops.forget_history()
+    wm = bpy.context.window_manager
+    if wm is not None:
+        wm.bh_running = bool(server._server_thread and server._server_thread.is_alive()
+                             and not server._stop.is_set())
+
+
 def register():
+    if _on_load not in bpy.app.handlers.load_post:
+        bpy.app.handlers.load_post.append(_on_load)
     bpy.types.WindowManager.bh_port = bpy.props.IntProperty(name="Port", default=9876)
     bpy.types.WindowManager.bh_running = bpy.props.BoolProperty(default=False)
     bpy.utils.register_class(BH_Preferences)
@@ -83,6 +98,8 @@ def register():
 
 
 def unregister():
+    if _on_load in bpy.app.handlers.load_post:
+        bpy.app.handlers.load_post.remove(_on_load)
     server.stop()
     if bpy.app.timers.is_registered(server.timer_tick):
         bpy.app.timers.unregister(server.timer_tick)

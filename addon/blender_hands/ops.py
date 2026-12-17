@@ -8,6 +8,7 @@ Commands are plain functions registered with @command; dispatch() runs them.
 Mutating commands push an undo snapshot first.
 """
 import math
+import os
 
 import bmesh
 import bpy
@@ -53,6 +54,8 @@ def _ensure_object_mode():
 def _obj(name=None):
     obj = bpy.data.objects.get(name) if name else bpy.context.view_layer.objects.active
     if obj is None:
+        if name:
+            raise ValueError(f"no object '{name}' (objects: {sorted(o.name for o in bpy.data.objects)[:40]})")
         raise ValueError("no object (pass object= or make one active with add_object/set_active)")
     if obj.type != "MESH":
         raise ValueError(f"'{obj.name}' is not a mesh")
@@ -185,11 +188,16 @@ def scene_info():
 @command(mutates=False)
 def add_object(primitive="cube", name=None, location=(0, 0, 0), rotation_deg=(0, 0, 0),
                scale=(1, 1, 1), size=1.0, segments=32, rings=16, subdivisions=2,
-               depth=2.0, radius2=None, x_segments=10, y_segments=10):
+               depth=2.0, radius2=None, x_segments=10, y_segments=10, target=None, energy=None,
+               color=None, lens=None, text=None, display=None):
     """Primitive to start blocking out from: cube, plane, grid, circle, uv_sphere,
-    ico_sphere, cylinder, cone, torus, monkey."""
-    bm = bmesh.new()
+    ico_sphere, cylinder, cone, torus, monkey. Also camera, point_light, sun_light, spot_light,
+    area_light, empty, text (see _add_other)."""
     p = primitive.lower()
+    if p in _OTHER_KINDS:
+        return _add_other(p, name, location, rotation_deg, scale, size, target, energy, color, lens, text,
+                          display)
+    bm = bmesh.new()
     r = size
     if p == "cube":
         bmesh.ops.create_cube(bm, size=size * 2)
@@ -1252,6 +1260,157 @@ def save_file(path):
     return {"saved": path}
 
 
+IMPORTERS = {
+    "obj": ("wm.obj_import", {}), "fbx": ("import_scene.fbx", {}), "glb": ("import_scene.gltf", {}),
+    "gltf": ("import_scene.gltf", {}), "stl": ("wm.stl_import", {}), "ply": ("wm.ply_import", {}),
+    "usd": ("wm.usd_import", {}), "usda": ("wm.usd_import", {}), "usdc": ("wm.usd_import", {}),
+    "usdz": ("wm.usd_import", {}), "abc": ("wm.alembic_import", {}), "svg": ("import_curve.svg", {}),
+    "bvh": ("import_anim.bvh", {}),
+}
+
+
+def forget_history():
+    """Drop undo steps and checkpoints: after a file is opened or reset they point at freed meshes."""
+    _UNDO.clear()
+    _CHECKPOINTS.clear()
+
+
+@command()
+def import_file(path, fmt=None):
+    """Import a model by extension: obj, fbx, glb/gltf, stl, ply, usd/usda/usdc/usdz, abc, svg, bvh.
+    Returns the objects it added."""
+    if not os.path.isfile(path):
+        raise FileNotFoundError(path)
+    fmt = (fmt or path.rsplit(".", 1)[-1]).lower()
+    if fmt not in IMPORTERS:
+        raise ValueError(f"can't import .{fmt}: supported {sorted(IMPORTERS)}")
+    op, extra = IMPORTERS[fmt]
+    cat, name = op.split(".")
+    fn = getattr(getattr(bpy.ops, cat), name, None)
+    if fn is None:
+        raise RuntimeError(f"the {fmt} importer ({op}) is not available in this Blender (add-on disabled?)")
+    before = set(bpy.data.objects)
+    fn(filepath=path, **extra)
+    new = [o for o in bpy.data.objects if o not in before]
+    return {"imported": path, "objects": [{"name": o.name, "type": o.type,
+                                           "dimensions": _r(o.dimensions)} for o in new]}
+
+
+@command()
+def open_file(path):
+    """Open a .blend, replacing the current scene (unsaved changes are lost)."""
+    if not os.path.isfile(path):
+        raise FileNotFoundError(path)
+    bpy.ops.wm.open_mainfile(filepath=path)
+    forget_history()
+    return {"opened": path, **scene_info()}
+
+
+@command()
+def new_file(keep=False):
+    """Start an empty scene (keep=False) or Blender's default startup scene (keep=True: cube,
+    camera, light). Unsaved changes are lost."""
+    bpy.ops.wm.read_homefile(use_empty=not keep)
+    forget_history()
+    return scene_info()
+
+
+APPEND_KINDS = ("objects", "collections", "materials", "node_groups", "meshes", "worlds", "images",
+                "actions", "brushes", "texts")
+
+
+@command()
+def append_from(path, kind="objects", names=None, link=False):
+    """Append (or link=True: reference) data from another .blend. kind: objects | collections |
+    materials | node_groups | meshes | worlds | images | actions | brushes | texts. names=None
+    lists what the file has without loading anything."""
+    if not os.path.isfile(path):
+        raise FileNotFoundError(path)
+    if kind not in APPEND_KINDS:
+        raise ValueError(f"kind must be one of {APPEND_KINDS}")
+    with bpy.data.libraries.load(path, link=link) as (src, dst):
+        have = list(getattr(src, kind))
+        if names is None:
+            return {"path": path, kind: have}
+        missing = [n for n in names if n not in have]
+        if missing:
+            raise KeyError(f"{missing} not in {path} {kind} (has {have[:60]})")
+        setattr(dst, kind, list(names))
+    got = [x for x in getattr(dst, kind) if x is not None]
+    coll = bpy.context.scene.collection
+    for x in got:
+        if kind == "objects" and x.name not in coll.objects and not x.users_collection:
+            coll.objects.link(x)
+        elif kind == "collections" and x.name not in coll.children:
+            coll.children.link(x)
+    return {"path": path, "kind": kind, "linked" if link else "appended": [x.name for x in got]}
+
+
+_OTHER_KINDS = ("camera", "point_light", "sun_light", "spot_light", "area_light", "empty", "text")
+
+
+def _aim(obj, target):
+    """Point the object's -Z (the way cameras and lights face) at a world point, Y up."""
+    d = Vector(target) - obj.location
+    if d.length < 1e-9:
+        raise ValueError("target is at the object's location")
+    obj.rotation_euler = d.to_track_quat("-Z", "Y").to_euler()
+
+
+def _add_other(kind, name, location, rotation_deg, scale, size, target, energy, color, lens, text, display):
+    """camera (lens mm; becomes the scene camera if there is none) · point/sun/spot/area_light
+    (energy W, or W/m² for sun; color; size = point/spot radius, area edge) · empty (display:
+    plain_axes|arrows|cube|sphere|circle|cone|single_arrow; size) · text (text, size).
+    target [x,y,z] aims a camera or light at that point."""
+    default = {"camera": "Camera", "empty": "Empty", "text": "Text", "point_light": "PointLight",
+               "sun_light": "Sun", "spot_light": "SpotLight", "area_light": "AreaLight"}[kind]
+    nm = name or default
+    if kind == "camera":
+        data = bpy.data.cameras.new(nm)
+        if lens is not None:
+            data.lens = lens
+    elif kind.endswith("_light"):
+        lt = kind.split("_")[0].upper()
+        data = bpy.data.lights.new(nm, lt)
+        data.energy = energy if energy is not None else {"POINT": 100.0, "SUN": 3.0, "SPOT": 200.0, "AREA": 100.0}[lt]
+        if color is not None:
+            data.color = color[:3]
+        if lt == "AREA":
+            data.size = size
+        elif lt in ("POINT", "SPOT"):
+            data.shadow_soft_size = size if size != 1.0 else 0.1
+    elif kind == "text":
+        data = bpy.data.curves.new(nm, "FONT")
+        data.body = text or "Text"
+        data.size = size
+        data.align_x = "CENTER"
+    else:
+        data = None
+    obj = bpy.data.objects.new(nm, data)
+    if kind == "empty":
+        obj.empty_display_type = (display or "plain_axes").upper()
+        obj.empty_display_size = size
+    bpy.context.scene.collection.objects.link(obj)
+    obj.location = location
+    obj.rotation_euler = Euler([math.radians(a) for a in rotation_deg])
+    obj.scale = scale
+    if target is not None:
+        _aim(obj, target)
+    if kind == "camera" and bpy.context.scene.camera is None:
+        bpy.context.scene.camera = obj
+    for o in bpy.context.view_layer.objects:
+        o.select_set(False)
+    obj.select_set(True)
+    bpy.context.view_layer.objects.active = obj
+    out = {"object": obj.name, "type": obj.type, "location": _r(obj.location),
+           "rotation_deg": _r([math.degrees(a) for a in obj.rotation_euler])}
+    if kind == "camera":
+        out.update(lens=round(data.lens, 2), scene_camera=bpy.context.scene.camera.name)
+    elif obj.type == "LIGHT":
+        out.update(light=data.type, energy=data.energy)
+    return out
+
+
 @command()
 def export(path, object=None, fmt=None):
     fmt = (fmt or path.rsplit(".", 1)[-1]).lower()
@@ -1287,4 +1446,4 @@ def list_commands():
 
 # ---------------------------------------------------------------- extension modules
 # (imported last so they can register commands with @command)
-from . import api, nodetools, hairtools, shape, present, clothing, fabrics, shoes, patterns, garment_qc, realtime, textiles, posing, textile_macro  # noqa: E402,F401
+from . import api, nodetools, hairtools, shape, present, clothing, fabrics, shoes, patterns, garment_qc, realtime, textiles, posing, textile_macro, uvbake  # noqa: E402,F401

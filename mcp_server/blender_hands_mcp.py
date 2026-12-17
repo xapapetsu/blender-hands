@@ -297,7 +297,10 @@ def select(method: str, elem: str = "face", mode: str = "set", object: Optional[
     sphere (center, radius); normal (direction=[0,0,1], max_angle: faces facing up);
     nearest (point, count); loop / ring / face_loop (extend selected edge — pick an edge first);
     grow / shrink (steps); linked; indices;
-    boundary / non_manifold (open hole borders; optional center+radius to limit)."""
+    boundary / non_manifold (open hole borders; optional center+radius to limit);
+    sharp (edges whose faces meet at more than max_angle degrees: hard-surface edges, seams)."""
+    if method == "sharp":
+        return _txt(_call("select_sharp_edges", angle=max_angle, object=object, mode=mode))
     return _txt(_call("select", method=method, elem=elem, mode=mode, object=object, axis=axis, op=op,
                       value=value, center=center, radius=radius, direction=direction,
                       max_angle=max_angle, point=point, plane_normal=plane_normal, count=count,
@@ -370,12 +373,19 @@ def knife(point: list[float], normal: list[float], selected_only: bool = False, 
 def edit(action: str, object: Optional[str] = None, what: Optional[str] = None, cuts: Optional[int] = None,
          smooth: Optional[float] = None, iterations: Optional[int] = None, factor: Optional[float] = None,
          method: Optional[str] = None, at: Optional[str] = None, distance: Optional[float] = None,
-         axis: Optional[str] = None, direction: Optional[str] = None, twist: Optional[int] = None):
+         axis: Optional[str] = None, direction: Optional[str] = None, twist: Optional[int] = None,
+         crease: Optional[float] = None, sharp: Optional[bool] = None, seam: Optional[bool] = None):
     """Other mesh tools on the selection:
     delete (what=verts|edges|faces|only_faces) · dissolve (what=verts|edges|faces) ·
     merge (at=center|distance, distance) · subdivide (cuts, smooth) · smooth (iterations, factor) ·
     fill (method=face|grid|triangle_fan) · bridge (cuts, twist) · normals (what=recalc|flip) ·
-    symmetrize (axis=x, direction=positive|negative)."""
+    symmetrize (axis=x, direction=positive|negative) ·
+    flag (selected edges: crease 0..1 holds them under Subdivision, sharp True/False = hard shading
+    edge, seam True/False = UV cut; select(method='sharp') finds hard edges)."""
+    if action == "flag":
+        if crease is None and sharp is None and seam is None:
+            raise ValueError("flag needs crease, sharp and/or seam")
+        return _txt(_call("edge_flags", crease=crease, sharp=sharp, seam=seam, object=object))
     p = {"object": object}
     if action in ("delete", "dissolve"):
         p["what"] = what
@@ -415,12 +425,19 @@ def sculpt(stroke: list[list[float]], brush: str = "draw", radius: float = 0.2, 
 def add_object(primitive: str = "cube", name: Optional[str] = None, location: list[float] = [0, 0, 0],
                rotation_deg: list[float] = [0, 0, 0], scale: list[float] = [1, 1, 1], size: float = 1.0,
                segments: int = 32, rings: int = 16, subdivisions: int = 2, depth: float = 2.0,
-               radius2: Optional[float] = None):
-    """Add a primitive to block out from (becomes active): cube, plane, grid, circle, uv_sphere,
-    ico_sphere, cylinder, cone, torus, monkey. `size` is half-extent / radius."""
+               radius2: Optional[float] = None, target: Optional[list[float]] = None,
+               energy: Optional[float] = None, color: Optional[list[float]] = None,
+               lens: Optional[float] = None, text: Optional[str] = None, display: Optional[str] = None):
+    """Add an object (becomes active). Meshes to block out from: cube, plane, grid, circle,
+    uv_sphere, ico_sphere, cylinder, cone, torus, monkey (`size` = half-extent / radius).
+    Scene objects: camera (lens mm; becomes the scene camera if there is none) · point_light,
+    sun_light, spot_light, area_light (energy W, sun W/m²; color [r,g,b]; size = soft radius /
+    area edge) · empty (display plain_axes|arrows|cube|sphere|circle|cone|single_arrow; size) ·
+    text (text, size). target [x,y,z] aims a camera or light at that point."""
     return _txt(_call("add_object", primitive=primitive, name=name, location=location,
                       rotation_deg=rotation_deg, scale=scale, size=size, segments=segments, rings=rings,
-                      subdivisions=subdivisions, depth=depth, radius2=radius2))
+                      subdivisions=subdivisions, depth=depth, radius2=radius2, target=target,
+                      energy=energy, color=color, lens=lens, text=text, display=display))
 
 
 @_tool()
@@ -481,11 +498,82 @@ def history(action: str, name: Optional[str] = None, steps: int = 1):
 
 
 @_tool()
-def save(path: str, export_object: Optional[str] = None):
-    """Save .blend, or export by extension (.glb/.gltf/.obj/.fbx/.stl)."""
-    if path.endswith(".blend"):
-        return _txt(_call("save_file", path=path))
-    return _txt(_call("export", path=path, object=export_object))
+def save(path: Optional[str] = None, export_object: Optional[str] = None, action: str = "save",
+         kind: str = "objects", names: Optional[list[str]] = None, link: bool = False, keep: bool = False):
+    """Files. action:
+    save (default): .blend saves a copy; .glb/.gltf/.obj/.fbx/.stl exports (export_object: just that one) ·
+    import: add a model to the scene (.obj .fbx .glb .gltf .stl .ply .usd/.usda/.usdc/.usdz .abc .svg .bvh) ·
+    open: open a .blend, replacing the scene · new: empty scene (keep=True: Blender's default cube,
+    camera, light) · append: bring data in from another .blend (kind objects|collections|materials|
+    node_groups|meshes|worlds|images|actions|brushes|texts; names=None lists what it has; link=True
+    references instead of copying). open and new discard unsaved changes and undo checkpoints."""
+    if action == "new":
+        return _txt(_call("new_file", keep=keep))
+    if not path:
+        raise ValueError(f"{action} needs path")
+    if action == "save":
+        if path.endswith(".blend"):
+            return _txt(_call("save_file", path=path))
+        return _txt(_call("export", path=path, object=export_object))
+    if action == "import":
+        return _txt(_call("import_file", path=path))
+    if action == "open":
+        return _txt(_call("open_file", path=path))
+    if action == "append":
+        return _txt(_call("append_from", path=path, kind=kind, names=names, link=link))
+    raise ValueError(f"unknown action {action}: save | import | open | new | append")
+
+
+@_tool()
+def uv(action: str = "report", object: Optional[str] = None, method: str = "smart",
+       seams_from_angle: Optional[float] = None, clear_seams: bool = False, selected_only: bool = False,
+       angle_limit: float = 66.0, island_margin: float = 0.005, pack: bool = True, uv_map: Optional[str] = None,
+       texture_size: int = 1024):
+    """UVs. action:
+    unwrap: method smart (no seams needed) | angle_based | conformal | minimum_stretch (these cut at
+    seams: seams_from_angle=60 marks hard edges, or pick edges and edit(action='flag', seam=True)) |
+    cube | cylinder | sphere | lightmap | follow_quads; selected_only = just the selected faces;
+    pack = pack islands into the 0-1 tile. Returns the report.
+    report: islands, seams, stretch (faces off the mesh's average texel density by 2x), flipped and
+    overlapping UVs, texel density at texture_size, UVs outside 0-1, plus a picture of the layout
+    (islands grey, overlaps red, flipped blue, 1/8 grid)."""
+    if action == "unwrap":
+        return _txt(_call("uv_unwrap", object=object, method=method, seams_from_angle=seams_from_angle,
+                          clear_seams=clear_seams, selected_only=selected_only, angle_limit=angle_limit,
+                          island_margin=island_margin, pack=pack, uv_map=uv_map))
+    if action != "report":
+        raise ValueError(f"unknown action {action}: unwrap | report")
+    r = _call("uv_report", object=object, uv_map=uv_map, texture_size=texture_size)
+    png = r.pop("png_b64", None)
+    return [Image(data=base64.b64decode(png), format="png"), _txt(r)] if png else _txt(r)
+
+
+@_tool()
+def bake(object: Optional[str] = None, type: str = "NORMAL", size: int = 1024, path: Optional[str] = None,
+         sources: Optional[list[str]] = None, samples: Optional[int] = None, margin: int = 16,
+         cage_extrusion: float = 0.02, max_ray_distance: float = 0.0, normal_space: str = "TANGENT",
+         pass_filter: Optional[list[str]] = None, uv_map: Optional[str] = None, connect: bool = False):
+    """Bake a texture with Cycles onto `object`'s UVs and save it.
+    type: NORMAL | AO | COMBINED | DIFFUSE | GLOSSY | TRANSMISSION | ROUGHNESS | EMIT | SHADOW |
+    POSITION | UV | ENVIRONMENT.
+    sources: high-poly objects to bake FROM onto this one (selected-to-active), e.g. a normal map
+    from a sculpt onto its low-poly version; cage_extrusion pushes the rays out past the high-poly
+    surface, max_ray_distance caps them. pass_filter for DIFFUSE/GLOSSY/TRANSMISSION/COMBINED
+    (default ["COLOR"] = albedo for the first three). path: .png | .exr | .jpg | .tif (default: a PNG
+    in the temp folder). connect=True wires the result into the material (Base Color, Normal via
+    a Normal Map node, Roughness, Emission). Needs UVs first (uv action=unwrap). The scene's
+    render settings are restored afterwards. Returns the path, coverage and mean colour."""
+    return _txt(_call("bake", object=object, type=type, size=size, path=path, sources=sources,
+                      samples=samples, margin=margin, cage_extrusion=cage_extrusion,
+                      max_ray_distance=max_ray_distance, normal_space=normal_space,
+                      pass_filter=pass_filter, uv_map=uv_map, connect=connect))
+
+
+@_tool()
+def measure(a: list[float], b: list[float]):
+    """Distance and delta between two world points (e.g. surface_point values from pick, or
+    selection_center values)."""
+    return _txt(_call("measure", a=a, b=b))
 
 
 @_tool()
@@ -572,12 +660,17 @@ def ops_describe(op: str):
 
 @_tool()
 def ops_call(op: str, props: Optional[dict] = None, mode: Optional[str] = None, object: Optional[str] = None,
-             area_type: str = "VIEW_3D", select_all_in_edit: bool = False):
+             area_type: str = "VIEW_3D", select_all_in_edit: bool = False,
+             selected: Optional[list[str]] = None):
     """Run ANY operator (bpy.ops.<op>) with props, optionally entering a mode on `object` first
     (EDIT, SCULPT, WEIGHT_PAINT, TEXTURE_PAINT, SCULPT_CURVES...). In a GUI Blender the call is
-    routed into a 3D View so view-dependent operators work."""
+    routed into a 3D View so view-dependent operators work.
+    `object` is the active object; `selected` adds other selected objects, for operators that work
+    from the selection onto the active one: object.parent_set (children in selected, parent as
+    object; type ARMATURE_AUTO for automatic weights), object.make_links_data (copy materials /
+    modifiers to selected), object.data_transfer, object.join, constraint_add_with_targets."""
     return _txt(_call("ops_call", op=op, props=props, mode=mode, object=object, area_type=area_type,
-                      select_all_in_edit=select_all_in_edit))
+                      select_all_in_edit=select_all_in_edit, selected=selected))
 
 
 @_tool()
@@ -726,6 +819,49 @@ def garment_check(garment: str, body: str):
     """Validate a garment: body penetration %, gap to the body, hem smoothness (turn angles),
     thickness present, stray geometry (spikes)."""
     return _txt(_call("garment_check", garment=garment, body=body))
+
+
+@_tool()
+def garment_audit(garment: str, body: str = "Head", self_isect: bool = True):
+    """Forensic numbers for one garment and its sewn-on parts: body penetration, self-intersections
+    of the thickened mesh, inverted faces, islands, openings (stand-off, perimeter), stand-off per
+    panel (sleeve cap zone), strain, solidify thickness. Deeper than garment_check; slower with
+    self_isect=True."""
+    return _txt(_call("garment_audit", garment=garment, body=body, self_isect=self_isect))
+
+
+@_tool()
+def textiles(action: str = "list", textile: Optional[str] = None, bend: Optional[float] = None,
+             keep: bool = False):
+    """Textile library. action: list (every preset with physical targets, simulation parameters and
+    shader kind) · drape_test (virtual Cusick drape test of `textile`: 30 cm specimen on an 18 cm
+    disc; drape coefficient and fold count; bend overrides bending stiffness to calibrate a preset;
+    keep=True leaves the specimen in the scene)."""
+    if action == "list":
+        return _txt(_call("textile_library"))
+    if action == "drape_test":
+        if not textile:
+            raise ValueError("drape_test needs textile (see action='list')")
+        return _txt(_call("textile_drape_test", textile=textile, bend=bend, keep=keep))
+    raise ValueError(f"unknown action {action}: list | drape_test")
+
+
+@_tool()
+def pose_rig(pose: str = "walk", frame: int = 30, rest_frame: int = 1):
+    """Keyframe the body rig (BH_Rig, from rig_body): rest pose at rest_frame, `pose` (walk |
+    arm_raise | reach | sit | crouch | a_pose) at frame. Unlike pose_test it does not re-simulate
+    garments: use it to animate or inspect the rig itself."""
+    return _txt(_call("pose_rig", pose=pose, frame=frame, rest_frame=rest_frame))
+
+
+@_tool()
+def hands_command(name: str = "list", params: Optional[dict] = None):
+    """Call any Blender Hands add-on command by name with params (the add-on's own operations,
+    with its undo step). name='list' lists every command with its one-line description; use it
+    to reach a command no other tool exposes."""
+    if name == "list":
+        return _txt(_call("list_commands"))
+    return _txt(_call(name, **(params or {})))
 
 
 @_tool()

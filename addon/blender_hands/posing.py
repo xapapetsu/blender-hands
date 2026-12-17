@@ -316,7 +316,11 @@ def _axis(name, kind, front):
 @command(mutates=True)
 def pose_rig(pose="walk", frame=30, rest_frame=1):
     """Key the rig: rest pose at rest_frame, target pose at frame."""
-    rig = bpy.data.objects[RIG]
+    rig = bpy.data.objects.get(RIG)
+    if rig is None:
+        raise ValueError(f"no rig '{RIG}' in the scene: build one with rig_body first")
+    if pose not in POSES:
+        raise ValueError(f"unknown pose '{pose}' (poses: {sorted(POSES)})")
     spec = POSES[pose]
     bpy.context.view_layer.objects.active = rig
     bpy.ops.object.mode_set(mode="POSE")
