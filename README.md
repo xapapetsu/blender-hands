@@ -162,3 +162,14 @@ Studies: `knowledge/face_study.md`, `knowledge/clothing_study.md` (with a table 
 | `animate` (key / list / interpolation / clear / range / render) | key transforms, pose bones and shape-key values; list keys from Blender 5's layered actions; interpolation and easing; frame range, fps and playhead; render the range to an H.264 .mp4 or PNG frames with the output settings restored |
 | `viewport` | screenshot of the user's own 3D View as they see it (shading, overlays, selection), optionally after setting shading, a view or framing an object |
 | `ops_call` | now reports the objects an operator created or removed, with the names Blender gave them |
+
+# Real brushes, scene snapshots and scene data
+
+| Tool | Purpose |
+|---|---|
+| `brush` (list / stroke) | Blender's own sculpt, texture-paint, vertex-paint and weight-paint brushes (Clay Strips, Crease Sharp, Grab, Mask, Paint Hard, Add Weight... 92 in all), stroked along world-space points on the surface with a radius in metres. The 3D View is turned to face the stroke and put back afterwards, and the reply says what moved or changed. Needs Blender with a window; the add-on's own `sculpt` works without one |
+| `history` snapshot / snapshots / revert | saves the whole scene to a temporary .blend and goes back to it, so deleted objects, imports, materials, transforms and settings all come back (undo and checkpoints only cover mesh shapes) |
+| `attribute` (list / add / set / remove / active) | vertex colours and other mesh attributes, set on the selected elements: masks, material IDs, game-engine data |
+| `driver` (add / list / remove) | make a property follow others through an expression, e.g. a corrective shape key driven by a bone's rotation |
+| `collection` (list / new / move / link / unlink / set / instance / remove) | organise the scene: nest collections, move objects between them, hide or exclude them, instance them |
+| `image` (list / load / new / save / pack / unpack / reload / set / remove) | load, create and save textures in any common format, pack them into the .blend for sharing, set data maps to Non-Color |

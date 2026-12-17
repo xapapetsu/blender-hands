@@ -491,9 +491,18 @@ def mesh_report(object: Optional[str] = None):
 
 @_tool()
 def history(action: str, name: Optional[str] = None, steps: int = 1):
-    """undo (steps) · checkpoint (name) · restore (name)."""
+    """Two kinds of going back.
+    Mesh edits: undo (steps) · checkpoint (name) · restore (name): fast, but only mesh shapes of
+    objects that still exist.
+    Whole scene: snapshot (name) · snapshots · revert (name): saves the entire scene to a temporary
+    .blend, so deleted objects, imports, materials, transforms and settings all come back. Take one
+    before anything risky; revert replaces the scene (save(path=...) to write it to your own file)."""
     if action == "undo":
         return _txt(_call("undo", steps=steps))
+    if action == "snapshots":
+        return _txt(_call("snapshots"))
+    if action in ("snapshot", "revert") and not name:
+        raise ValueError(f"{action} needs name")
     return _txt(_call(action, name=name))
 
 
@@ -668,6 +677,84 @@ def viewport(shading: Optional[str] = None, view: Optional[str] = None, frame_ob
         png = buf.getvalue()
         r["sent_size"] = list(im.size)
     return [Image(data=png, format="png"), _txt(r)]
+
+
+@_tool()
+def brush(action: str = "stroke", object: Optional[str] = None, mode: str = "SCULPT", name: str = "Draw",
+          points: Optional[list[list[float]]] = None, radius: float = 0.05, strength: Optional[float] = None,
+          invert: bool = False, smooth: bool = False, color: Optional[list[float]] = None,
+          weight: Optional[float] = None, vertex_group: Optional[str] = None, view: str = "auto",
+          spacing: float = 0.25, mirror: Optional[str] = None):
+    """Blender's REAL sculpt and paint brushes (needs Blender with a window), stroked along
+    world-space points on the surface (pick gives surface points; one point = one dab).
+    action: list (mode: brush names) · stroke.
+    mode SCULPT (Clay Strips, Crease Sharp, Draw Sharp, Inflate/Deflate, Pinch/Magnify, Grab, Snake
+    Hook, Flatten/Contrast, Smooth, Mask, Face Set Paint, Layer, Blob...) · TEXTURE_PAINT (Paint Hard,
+    Paint Soft, Airbrush, Erase..., needs an image on the material) · VERTEX_PAINT (Paint Hard, Blur,
+    Average...) · WEIGHT_PAINT (Add Weight, Set Weight, Blur, Average, Smear).
+    radius in metres; strength 0-1; invert = dig / subtract; smooth = the stroke smooths; color
+    [r,g,b]; weight 0-1 with vertex_group (made if missing); mirror 'X' = symmetric; view 'auto'
+    turns the 3D View to face the stroke and puts it back. Reports what moved or changed.
+    For the add-on's own simple brushes without a window, use sculpt."""
+    return _txt(_call("brush", action=action, object=object, mode=mode, name=name, points=points, radius=radius,
+                      strength=strength, invert=invert, smooth=smooth, color=color, weight=weight,
+                      vertex_group=vertex_group, view=view, spacing=spacing, mirror=mirror))
+
+
+@_tool()
+def attribute(action: str = "list", object: Optional[str] = None, name: Optional[str] = None,
+              type: str = "FLOAT_COLOR", domain: str = "CORNER", value: Optional[object] = None,
+              selected_only: bool = True):
+    """Mesh attributes and vertex colours (masks, material IDs, game-engine data).
+    action: list · add (name, type FLOAT | INT | BOOLEAN | FLOAT_VECTOR | FLOAT2 | FLOAT_COLOR |
+    BYTE_COLOR, domain POINT | EDGE | FACE | CORNER, value = fill for all) · set (name, value on the
+    SELECTED elements: select first; selected_only=False for all) · remove (name) · active (name:
+    the colour attribute shown and exported). Colours are [r,g,b] or [r,g,b,a]."""
+    return _txt(_call("attribute", action=action, object=object, name=name, type=type, domain=domain,
+                      value=value, selected_only=selected_only))
+
+
+@_tool()
+def driver(action: str = "list", path: Optional[str] = None, expression: Optional[str] = None,
+           variables: Optional[list[dict]] = None, index: int = -1, object: Optional[str] = None):
+    """Drivers: a property follows others through an expression (corrective shape keys, gears,
+    rig controls). action: add · list (object=: its and its shape keys' drivers) · remove (path, index).
+    path = the property driven: 'objects["Body"].data.shape_keys.key_blocks["Elbow_fix"].value',
+    'objects["Gear2"].rotation_euler' with index 2 for Z (-1 = every component).
+    expression e.g. 'var', '-var * 0.5', 'max(0, var) / 1.57'.
+    variables: [{name, type: TRANSFORMS | SINGLE_PROP | ROTATION_DIFF | LOC_DIFF, id: object name,
+    bone (armature bone), transform: LOC_X.. ROT_X.. SCALE_X.. (TRANSFORMS), space: WORLD_SPACE |
+    LOCAL_SPACE | TRANSFORM_SPACE, data_path + id_type OBJECT | KEY | MESH | SCENE | MATERIAL
+    (SINGLE_PROP); ids / bones lists for the two-target DIFF types}]. Rotations are radians."""
+    return _txt(_call("driver", action=action, path=path, expression=expression, variables=variables,
+                      index=index, object=object))
+
+
+@_tool()
+def collection(action: str = "list", name: Optional[str] = None, objects: Optional[list[str]] = None,
+               parent: Optional[str] = None, hide_viewport: Optional[bool] = None,
+               hide_render: Optional[bool] = None, exclude: Optional[bool] = None,
+               location: Optional[list[float]] = None):
+    """Collections (scene organisation, export groups, instancing). action: list (tree with objects
+    and visibility) · new (name, parent) · move (objects into name, out of every other) · link
+    (objects also into name) · unlink (objects out of name) · set (name: hide_viewport, hide_render,
+    exclude from the view layer) · instance (name: an empty showing the collection at location) ·
+    remove (name; its objects and children go to the parent). 'Scene Collection' is the root."""
+    return _txt(_call("collection", action=action, name=name, objects=objects, parent=parent,
+                      hide_viewport=hide_viewport, hide_render=hide_render, exclude=exclude, location=location))
+
+
+@_tool()
+def image(action: str = "list", name: Optional[str] = None, path: Optional[str] = None, width: int = 1024,
+          height: int = 1024, color: Optional[list[float]] = None, colorspace: Optional[str] = None,
+          float_buffer: bool = False):
+    """Images and textures. action: list · load (path) · new (name, width, height, color [r,g,b,a],
+    float_buffer) · save (name to path; format from the extension: .png .jpg .exr .tif .tga .bmp
+    .webp .hdr; without path, to its own file) · pack (name, or every image when omitted: stored
+    inside the .blend for sharing) · unpack (name) · reload (name) · set (name: colorspace,
+    'Non-Color' for normal/roughness maps) · remove (name)."""
+    return _txt(_call("image", action=action, name=name, path=path, width=width, height=height, color=color,
+                      colorspace=colorspace, float_buffer=float_buffer))
 
 
 @_tool()
