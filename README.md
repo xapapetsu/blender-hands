@@ -54,7 +54,11 @@ Design choices:
 
 **Long commands.** The MCP server waits up to 30 minutes for a reply (`BLENDER_HANDS_TIMEOUT`, in seconds). If a command runs longer it reports a timeout and does **not** send the command again, because Blender is most likely still working on it.
 
-**Hair grooming from the add-on zip.** `hair(action="groom")` and `hair(action="check")` use the repo's `likeness` package, which the zip doesn't include. They work when Blender runs `headless.py` from a checkout, or when `BLENDER_HANDS_REPO` points at the checkout; otherwise they say so.
+**Hair grooming from the add-on zip.** `hair(action="groom")` and `hair(action="check")` use the repo's `likeness` package, which the zip doesn't include. They work when Blender runs `headless.py` from a checkout, or when `BLENDER_HANDS_REPO` points at the checkout; otherwise they say so. `groom` also needs scipy and matplotlib, which Blender's Python doesn't bundle. Blender ignores Python's user site-packages but loads modules from its user `scripts/modules` folder, so install them there with Blender's own Python, pinning numpy to Blender's version, then delete that numpy copy so Blender keeps its own. On Windows, with Blender 5.3's bundled numpy 2.3.4:
+```powershell
+& "C:\Program Files\Blender Foundation\Blender 5.3\5.3\python\bin\python.exe" -m pip install --target "$env:APPDATA\Blender Foundation\Blender\5.3\scripts\modules" "numpy==2.3.4" scipy matplotlib
+Remove-Item "$env:APPDATA\Blender Foundation\Blender\5.3\scripts\modules\numpy*" -Recurse -Force
+```
 
 **Rebuilding the add-on zip.** `blender_hands_addon.zip` is built from `addon/blender_hands/`. After changing the add-on, run `python scripts/build_addon.py`; `python scripts/build_addon.py --check` fails if the committed zip is out of date.
 

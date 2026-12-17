@@ -27,6 +27,11 @@ def check(cobj, head, scalp_area_m2=None):
     n = len(offs) - 1
     me = head.data
     P = np.array([v.co[:] for v in me.vertices])
+    # measure in world space: strands and head are separate objects and either may be moved,
+    # rotated or scaled (a head placed on a body is far from the origin)
+    Mc, Mh = np.array(cobj.matrix_world), np.array(head.matrix_world)
+    pos = pos @ Mc[:3, :3].T + Mc[:3, 3]
+    P = P @ Mh[:3, :3].T + Mh[:3, 3]
     me.calc_loop_triangles()
     tris = [tuple(t.vertices) for t in me.loop_triangles]
     bvh = BVHTree.FromPolygons([tuple(p) for p in P], tris)
@@ -43,11 +48,11 @@ def check(cobj, head, scalp_area_m2=None):
         for i, r in enumerate(roots[:: max(1, n // 4000)]):
             kd.insert(Vector(r), i)
         kd.balance()
-        area = 0.0
-        for t in me.loop_triangles:
-            if kd.find(t.center)[2] < 0.015:
-                area += t.area
-        scalp_area_m2 = area
+        T = P[np.array(tris, dtype=np.int64).reshape(-1, 3)]          # world-space triangles
+        centres = T.mean(axis=1)
+        areas = 0.5 * np.linalg.norm(np.cross(T[:, 1] - T[:, 0], T[:, 2] - T[:, 0]), axis=1)
+        near = np.array([kd.find(Vector(c))[2] < 0.015 for c in centres], dtype=bool)
+        scalp_area_m2 = float(areas[near].sum())
     r_root = float(np.median(rad[offs[:-1]])) if rad is not None else 0.0001
     cover = n / max(scalp_area_m2, 1e-6) * 2 * r_root / REAL_COVER
     # penetration and shell thickness (sample points)
