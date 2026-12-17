@@ -6,3 +6,4 @@ likeness/assets/*.task
 # per-project outputs
 work/
 *.blend1
+.venv/
