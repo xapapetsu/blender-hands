@@ -53,15 +53,22 @@ def _write_strands(curves, strands, radius=None, attrs=None):
 
 
 @command()
-def hair_new(surface, name="Hair", strands=None, radius=0.00008):
+def hair_new(surface, name="Hair", strands=None, radius=0.00008, follow_surface=False):
     """Create a Curves object bound to `surface` (mesh with a UV map), optionally filled with
-    strands [[x,y,z],...] (world space)."""
+    strands [[x,y,z],...] (world space). follow_surface: parent the hair to the surface with no
+    offset, as Blender's Add Empty Hair does, so it shares the surface's transform and moves with it."""
     surf = _obj(surface)
     curves = bpy.data.hair_curves.new(name)
     if strands:
-        _write_strands(curves, [np.asarray(s, float) for s in strands], radius)
+        strands = [np.asarray(s, float) for s in strands]
+        if follow_surface:  # the curves' own space is then the surface's local space
+            inv = np.array(surf.matrix_world.inverted())
+            strands = [s @ inv[:3, :3].T + inv[:3, 3] for s in strands]
+        _write_strands(curves, strands, radius)
     ob = bpy.data.objects.new(name, curves)
     bpy.context.scene.collection.objects.link(ob)
+    if follow_surface:
+        ob.parent = surf      # identity parent inverse + identity local transform: ob.matrix_world == surface's
     curves.surface = surf
     if surf.data.uv_layers:
         curves.surface_uv_map = surf.data.uv_layers.active.name
@@ -106,7 +113,13 @@ def hair_groom_procedural(surface, landmarks_npy, name="Hair", guides=900, densi
     attr.data.foreach_set("value", m.astype(np.float32))
     head.add_rest_position_attribute = True
     gs, info = HG.build(head, target, n_guides=guides, guides_only=True, seed=seed)
-    res = hair_new(surface, name, strands=[g.tolist() for g in gs], radius=root_radius)
+    # The landmarks are in the head mesh's own frame (the likeness fit shapes the mesh to them), and
+    # the guides are grown there, against the mesh's local vertices. Hand them over in world space
+    # and parent the hair to the head, so a head anywhere in the scene, rotated or scaled, gets its
+    # hair on it rather than at the origin, and keeps it when moved later.
+    M = np.array(head.matrix_world)
+    gs_world = [g @ M[:3, :3].T + M[:3, 3] for g in gs]
+    res = hair_new(surface, name, strands=gs_world, radius=root_radius, follow_surface=True)
     ob = bpy.data.objects[res["object"]]
     red = [i["red"] for i in info]
     a = ob.data.attributes.new("red", "FLOAT", "CURVE")

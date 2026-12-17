@@ -47,6 +47,14 @@ def build(head, target, n_guides=900, children=40, seed=7, part_x=-0.010, points
     tris = np.empty(len(me.loop_triangles) * 3, dtype=np.int64)
     me.loop_triangles.foreach_get("vertices", tris)
     tris = tris.reshape(-1, 3)
+    # Blender hands back the same mesh's triangles in a different order and from a different first
+    # corner on each build, and root sampling indexes into this list, so the same head and seed gave
+    # a different groom every time. Put it in a canonical order: each triangle starts at its lowest
+    # vertex index (a rotation, so the winding, and the normals the collision checks use, are kept),
+    # then rows sorted.
+    first = np.argmin(tris, axis=1)
+    tris = np.take_along_axis(tris, (first[:, None] + np.arange(3)) % 3, axis=1)
+    tris = tris[np.lexsort((tris[:, 2], tris[:, 1], tris[:, 0]))]
     T = tris[scalp[tris].all(1)]
     A = np.linalg.norm(np.cross(P[T[:, 1]] - P[T[:, 0]], P[T[:, 2]] - P[T[:, 0]]), axis=1) / 2
     bvh = BVHTree.FromPolygons([tuple(p) for p in P], [tuple(t) for t in tris])
