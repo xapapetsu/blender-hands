@@ -25,6 +25,14 @@ def _snap_dir():
     return d
 
 
+def _user_file():
+    """The user's own .blend, or "" for an unsaved scene (a snapshot copy left open by revert counts as unsaved)."""
+    f = bpy.data.filepath
+    if f and os.path.normcase(os.path.dirname(os.path.abspath(f))) == os.path.normcase(os.path.abspath(_snap_dir())):
+        return ""
+    return f
+
+
 @command()
 def snapshot(name):
     """Save the whole scene (every object, material, setting) under `name` to go back to with
@@ -32,7 +40,7 @@ def snapshot(name):
     safe = "".join(c if c.isalnum() or c in "-_" else "_" for c in name)[:60] or "snap"
     path = os.path.join(_snap_dir(), f"{safe}.blend")
     bpy.ops.wm.save_as_mainfile(filepath=path, copy=True, compress=False)
-    _SNAPSHOTS[name] = {"path": path, "file": bpy.data.filepath, "time": time.strftime("%H:%M:%S")}
+    _SNAPSHOTS[name] = {"path": path, "file": _user_file(), "time": time.strftime("%H:%M:%S")}
     return {"snapshot": name, "objects": len(bpy.data.objects), "snapshots": snapshots()["snapshots"]}
 
 
@@ -46,12 +54,16 @@ def snapshots():
 @command()
 def revert(name):
     """Go back to a snapshot: the scene is replaced by the state saved under `name` (changes since
-    are lost; mesh checkpoints and undo steps are cleared). Blender then has the snapshot copy open:
-    save(path=...) writes it back to your own file."""
+    are lost; mesh checkpoints and undo steps are cleared). A snapshot of an unsaved scene comes back
+    unsaved (untitled), so Ctrl+S asks where to save; one of a saved file leaves the snapshot copy open,
+    and save(path=...) writes it back to that file."""
     s = _SNAPSHOTS.get(name)
     if s is None or not os.path.isfile(s["path"]):
         raise KeyError(f"no snapshot '{name}' (have {list(_SNAPSHOTS)})")
-    bpy.ops.wm.open_mainfile(filepath=s["path"])
+    if s["file"]:
+        bpy.ops.wm.open_mainfile(filepath=s["path"])
+    else:  # load it as an untitled scene: saving must not land in the temporary snapshot folder
+        bpy.ops.wm.read_homefile(filepath=s["path"], load_ui=True)
     forget_history()
     out = {"reverted_to": name, **scene_info()}
     if s["file"]:
